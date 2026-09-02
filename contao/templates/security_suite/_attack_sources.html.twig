@@ -1,0 +1,51 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-sources-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-sources-h">{{ labels.sources.title ?? 'Attack sources' }}</h3>
+		<span class="secsuite-card__hint">{{ labels.sources.hint ?? 'By failed backend logins — IP only, no geolocation' }}</span>
+	</div>
+
+	<div class="secsuite-card__body">
+	{% if data.attackSources is empty %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {
+			emptyTitle: labels.sources.emptyTitle ?? 'No attack sources recorded',
+			emptyBody: labels.sources.emptyBody ?? 'No failed backend login attempts have been recorded yet.'
+		} only %}
+	{% else %}
+		<div class="secsuite-table__scroll">
+		<table class="secsuite-table">
+			<thead>
+				<tr>
+					<th>{{ labels.sources.ip ?? 'IP address' }}</th>
+					<th style="text-align:right">{{ labels.sources.events ?? 'Failed logins' }}</th>
+					<th>{{ labels.sources.lastSeen ?? 'Last seen' }}</th>
+					<th>{{ labels.sources.severity ?? 'Severity' }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				{% for s in data.attackSources %}
+					<tr>
+						<td><code class="secsuite-mono">{{ s.ip }}</code></td>
+						<td style="text-align:right; font-variant-numeric:tabular-nums">{{ s.events }}</td>
+						<td class="secsuite-nowrap">{{ s.lastSeen|date('d.m. H:i') }}</td>
+						<td>{{ ui.severityBadge(s.severity, labels) }}</td>
+					</tr>
+				{% endfor %}
+			</tbody>
+		</table>
+		</div>
+		<p class="secsuite-card__hint" style="padding-top:8px">{{ labels.sources.note ?? 'Geolocation and network (ASN) lookups are deliberately not performed in this stage.' }}</p>
+	{% endif %}
+	</div>
+</section>

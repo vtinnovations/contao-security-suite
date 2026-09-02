@@ -1,0 +1,157 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — administrator actions on one finding.
+ #
+ # Every action is a POST to a token-checked, permission-guarded backend route
+ # (FindingActionController). It changes only the finding's own status and is
+ # recorded as a security event. Nothing here is a GET state change.
+ #
+ # Context: f (FindingRecord), labels (MSC.securitySuite), baseParams (filter query),
+ #          remediation (Remediation\RemediationFindingView|null — detail view only)
+ #
+ # A Fix button is rendered ONLY when a real remediation handler backs the finding
+ # (remediation.showFixButton). Assisted / manual findings get a deep link and the
+ # exact steps instead — never a disabled button pretending an automatic fix exists.
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set a = labels.issuesPage.actions %}
+{% set status = f.status.value %}
+{% set r = remediation|default(null) %}
+{% set rl = labels.remediation %}
+
+{% if r and r.class.value != 'none' %}
+	<div class="secsuite-remediation" data-token="{{ r.class.token }}">
+		<p class="secsuite-section-label">
+			{{ i.icon('discipline-protect') }} {{ rl.preview.title }}
+			<span class="secsuite-badge" data-token="{{ r.class.token }}">{{ rl.class[r.class.value] ?? r.class.value }}</span>
+		</p>
+
+		{% if r.class.isAutomatic and r.showFixButton %}
+			<details class="secsuite-actionform">
+				<summary class="secsuite-btn secsuite-btn--sm secsuite-btn--primary">
+					{{ i.icon('discipline-protect') }} {{ rl.label[r.actionLabelKey] ?? rl.label.fixAutomatically }}
+				</summary>
+				<div class="secsuite-actionform__body">
+					<dl class="secsuite-deflist">
+						<div><dt>{{ rl.preview.current }}</dt><dd>{{ r.preview.currentState }}</dd></div>
+						<div><dt>{{ rl.preview.proposed }}</dt><dd>{{ r.preview.proposedState }}</dd></div>
+						<div><dt>{{ rl.preview.why }}</dt><dd>{{ r.preview.whyItHelps }}</dd></div>
+						{% if r.preview.compatibilityImpact %}<div><dt>{{ rl.preview.compat }}</dt><dd>{{ r.preview.compatibilityImpact }}</dd></div>{% endif %}
+					</dl>
+					{% if r.preview.changes is not empty %}
+						<ul class="secsuite-evidence">{% for c in r.preview.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+					{% endif %}
+					<p class="secsuite-actions__note">{{ r.preview.rollbackAvailable ? rl.preview.rollbackYes : rl.preview.rollbackNo }}</p>
+					<form method="post" action="{{ path('contao_security_suite_remediation_finding', {id: f.id, op: 'fix'}) }}">
+						<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+						{% for k, v in baseParams %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+						<div class="secsuite-actions">
+							<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary">
+								{{ r.class.value == 'auto_confirm' ? rl.preview.apply : rl.preview.confirm }}
+							</button>
+						</div>
+						<p class="secsuite-actions__note">{{ rl.preview.auditNote }}</p>
+					</form>
+				</div>
+			</details>
+		{% elseif r.class.isAutomatic and not r.eligible and status in ['open', 'remediation_pending'] %}
+			<div class="secsuite-callout" data-token="warning">
+				{{ i.icon('severity-warning') }}
+				<div><b>{{ rl.planIneligible }}</b>{{ r.ineligibleReason }}</div>
+			</div>
+		{% elseif r.class.value in ['assisted', 'manual'] %}
+			<div class="secsuite-callout" data-token="info">
+				{{ i.icon('discipline-audit') }}
+				<div>
+					<b>{{ rl.preview.manualNote }}</b>
+					{% if r.preview.instructionKey and rl.manual[r.preview.instructionKey] is defined %}<p>{{ rl.manual[r.preview.instructionKey] }}</p>{% endif %}
+					{% for step in r.preview.instructions %}<p>{{ step }}</p>{% endfor %}
+				</div>
+			</div>
+			{% if r.preview.assistUrl %}
+				{% set assistLabel = (r.preview.assistLabelKey and rl.label[r.preview.assistLabelKey] is defined) ? rl.label[r.preview.assistLabelKey] : rl.label.openInstructions %}
+				<a class="secsuite-btn secsuite-btn--sm" href="{{ r.preview.assistUrl }}">
+					{{ i.icon('arrow-right') }} {{ assistLabel }}
+				</a>
+			{% endif %}
+		{% endif %}
+
+		{% if r.rollbackAvailable %}
+			<form method="post" action="{{ path('contao_security_suite_remediation_finding', {id: f.id, op: 'rollback'}) }}">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				{% for k, v in baseParams %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn secsuite-btn--sm">{{ i.icon('action-scan') }} {{ rl.preview.undo }}</button>
+				</div>
+				<p class="secsuite-actions__note">{{ rl.preview.undoHint }}</p>
+			</form>
+		{% endif %}
+	</div>
+{% endif %}
+
+<div class="secsuite-issue__actions">
+	{% if status in ['open', 'remediation_pending'] %}
+		<details class="secsuite-actionform">
+			<summary class="secsuite-btn secsuite-btn--sm">{{ i.icon('module-events') }} {{ a.ignore }}</summary>
+			<form class="secsuite-actionform__body" method="post" action="{{ path('contao_security_suite_finding_action', {id: f.id, action: 'ignore'}) }}">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				{% for k, v in baseParams %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+				<p class="secsuite-actionform__hint">{{ a.ignoreBody }}</p>
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">{{ a.reasonLabel }}</span>
+					<textarea class="secsuite-field__control" name="reason" rows="2" maxlength="2000"></textarea>
+				</label>
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary">{{ a.submitIgnore }}</button>
+				</div>
+				<p class="secsuite-actions__note">{{ a.auditNote }}</p>
+			</form>
+		</details>
+
+		<details class="secsuite-actionform">
+			<summary class="secsuite-btn secsuite-btn--sm">{{ i.icon('severity-warning') }} {{ a.acceptRisk }}</summary>
+			<form class="secsuite-actionform__body" method="post" action="{{ path('contao_security_suite_finding_action', {id: f.id, action: 'accept-risk'}) }}">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				{% for k, v in baseParams %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+				<p class="secsuite-actionform__hint">{{ a.acceptRiskBody }}</p>
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">{{ a.reasonLabel }} *</span>
+					<textarea class="secsuite-field__control" name="reason" rows="2" maxlength="2000" required placeholder="{{ a.reasonPlaceholder }}"></textarea>
+				</label>
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">{{ a.expiresLabel }}</span>
+					<input class="secsuite-field__control" type="date" name="expires">
+				</label>
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary">{{ a.submitAcceptRisk }}</button>
+				</div>
+				<p class="secsuite-actions__note">{{ a.auditNote }}</p>
+			</form>
+		</details>
+	{% endif %}
+
+	{% if status in ['ignored', 'risk_accepted', 'resolved'] %}
+		<details class="secsuite-actionform">
+			<summary class="secsuite-btn secsuite-btn--sm">{{ i.icon('action-scan') }} {{ a.reopen }}</summary>
+			<form class="secsuite-actionform__body" method="post" action="{{ path('contao_security_suite_finding_action', {id: f.id, action: 'reopen'}) }}">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				{% for k, v in baseParams %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">{{ a.reasonLabel }}</span>
+					<textarea class="secsuite-field__control" name="reason" rows="2" maxlength="2000"></textarea>
+				</label>
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary">{{ a.submitReopen }}</button>
+				</div>
+				<p class="secsuite-actions__note">{{ a.auditNote }}</p>
+			</form>
+		</details>
+	{% endif %}
+</div>

@@ -1,0 +1,68 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — the reusable custom confirmation dialog (#8, #30).
+ #
+ # Rendered once per screen from the page shell. It is a native <dialog>, so the
+ # backdrop, focus trap, Esc-to-close, aria-modal and dialog semantics come from
+ # the platform; security-suite.js only fills in the content and wires the
+ # confirm handler. It is never used as a browser confirm() replacement for a
+ # destructive default — it is the ONE deliberate confirmation before a bulk
+ # remediation run.
+ #
+ # No user-visible string is hard-coded in JavaScript: the base labels come from
+ # the data-secsuite-i18n node below, and every dialog's specific copy is passed
+ # in through the trigger's data-secsuite-fixall / data-secsuite-confirm payload.
+ #
+ # Context: labels (MSC.securitySuite)
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% set rl = labels.remediation %}
+{% set dl = rl.dialog %}
+
+<script type="application/json" data-secsuite-i18n>{{
+	{
+		confirmTitle: dl.confirmTitle,
+		confirmIntro: dl.confirmIntro,
+		apply: dl.apply,
+		fixAll: rl.fixAllIssues,
+		cancel: dl.cancel
+	}|json_encode|raw
+}}</script>
+
+<dialog class="secsuite-dialog" data-secsuite-dialog data-token="warning"
+	aria-labelledby="secsuite-dialog-title" aria-describedby="secsuite-dialog-intro">
+	<form method="dialog" class="secsuite-dialog__panel">
+		<div class="secsuite-dialog__head">
+			<span class="secsuite-dialog__icon" aria-hidden="true">{{ i.icon('discipline-protect') }}</span>
+			<h2 class="secsuite-dialog__title" id="secsuite-dialog-title" data-secsuite-dialog-title>{{ dl.confirmTitle }}</h2>
+		</div>
+
+		<div class="secsuite-dialog__body">
+			<p class="secsuite-dialog__intro" id="secsuite-dialog-intro" data-secsuite-dialog-intro>{{ dl.confirmIntro }}</p>
+
+			<p class="secsuite-dialog__listhead" data-secsuite-dialog-fix-head hidden><span></span></p>
+			<ul class="secsuite-dialog__list" data-secsuite-dialog-fix hidden></ul>
+
+			<p class="secsuite-dialog__listhead" data-secsuite-dialog-review-head hidden><span></span></p>
+			<ul class="secsuite-dialog__list secsuite-dialog__list--review" data-secsuite-dialog-review hidden></ul>
+
+			<p class="secsuite-dialog__listhead" data-secsuite-dialog-manual-head hidden><span></span></p>
+			<ul class="secsuite-dialog__list secsuite-dialog__list--manual" data-secsuite-dialog-manual hidden></ul>
+
+			<p class="secsuite-dialog__warning" data-secsuite-dialog-warning hidden>
+				{{ i.icon('severity-warning') }} <span></span>
+			</p>
+		</div>
+
+		<div class="secsuite-dialog__foot">
+			<button type="submit" value="cancel" class="secsuite-btn secsuite-btn--sm" data-secsuite-dialog-cancel>{{ dl.cancel }}</button>
+			<button type="button" value="confirm" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary" data-secsuite-dialog-confirm>{{ rl.fixAllIssues }}</button>
+		</div>
+	</form>
+</dialog>

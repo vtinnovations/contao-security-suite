@@ -1,0 +1,63 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — shared page shell.
+ #
+ # Every Security Suite backend screen extends this template. It owns the outer
+ # spacing, the persistent top tab navigation and the page-header / content
+ # structure, so a new module inherits consistent padding, navigation,
+ # responsive behaviour and visual language with minimal markup.
+ #
+ # Context supplied by the backend module:
+ #   tabs          list<{key, icon, label, active}>  (SecuritySuitePageTrait)
+ #   labels        $GLOBALS['TL_LANG']['MSC']['securitySuite']
+ #   pageTitle     string
+ #   pageSubtitle  string|null
+ #   pageBadges    list<{label, icon, token}>        (optional)
+ #
+ # Overridable blocks: page_title, page_subtitle, page_meta, page_actions, body.
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{{ i.sprite() }}
+
+<div class="secsuite" data-secsuite>
+	{% include "@Contao/security_suite/_tabs.html.twig" %}
+
+	<div class="secsuite-page">
+		<header class="secsuite-pagehead">
+			<div class="secsuite-pagehead__intro">
+				<h1 class="secsuite-pagehead__title">{% block page_title %}{{ pageTitle }}{% endblock %}</h1>
+				{% block page_subtitle %}
+					{% if pageSubtitle is defined and pageSubtitle %}
+						<p class="secsuite-pagehead__subtitle">{{ pageSubtitle }}</p>
+					{% endif %}
+				{% endblock %}
+				{% block page_meta %}
+					{% if pageBadges is defined and pageBadges %}
+						<div class="secsuite-pagehead__badges">
+							{% for b in pageBadges %}
+								<span class="secsuite-chip"{% if b.token %} data-token="{{ b.token }}"{% endif %}>
+									{%- if b.icon %}{{ i.icon(b.icon) }}{% endif -%}
+									{{ b.label }}
+								</span>
+							{% endfor %}
+						</div>
+					{% endif %}
+				{% endblock %}
+			</div>
+			{% block page_actions %}{% endblock %}
+		</header>
+
+		<div class="secsuite-content">
+			{% block body %}{% endblock %}
+		</div>
+	</div>
+
+	{% include "@Contao/security_suite/_confirm_dialog.html.twig" %}
+</div>

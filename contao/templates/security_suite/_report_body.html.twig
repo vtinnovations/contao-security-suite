@@ -1,0 +1,60 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — renders a ReportView's pre-aggregated sections.
+ # Backend Reports screen only (the print export has its own standalone markup).
+ #
+ # Context: report (Reports\ReportView)
+ #}
+{% for section in report.sections %}
+	<section class="secsuite-card secsuite-card--flush">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ section.heading }}</h3></div>
+		<div class="secsuite-card__body">
+			{% if section.rows is empty %}
+				<p class="secsuite-actions__note">{{ section.note ?? 'No data.' }}</p>
+			{% elseif section.kind == 'metrics' %}
+				<dl class="secsuite-deflist">
+					{% for row in section.rows %}
+						<div><dt>{{ row[0] }}</dt><dd>{{ row[1] }}</dd></div>
+					{% endfor %}
+				</dl>
+			{% else %}
+				<div class="secsuite-table__scroll">
+					<table class="secsuite-table">
+						<thead><tr>{% for col in section.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+						<tbody>
+						{% for row in section.rows %}
+							<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+						{% endfor %}
+						</tbody>
+					</table>
+				</div>
+				{% if section.note %}<p class="secsuite-actions__note" style="margin-top:10px">{{ section.note }}</p>{% endif %}
+			{% endif %}
+		</div>
+	</section>
+{% endfor %}
+
+{% if report.compliance is not empty %}
+	<section class="secsuite-card secsuite-card--flush">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title">Security evidence relevant to external frameworks</h3></div>
+		<div class="secsuite-card__body">
+			<p class="secsuite-actions__note" style="margin-bottom:10px">This is not a compliance assertion. It maps the domains this report covers to the controls they are commonly cited under.</p>
+			<div class="secsuite-table__scroll">
+				<table class="secsuite-table">
+					<thead><tr><th>Framework</th><th>Reference</th><th>Evidence in this report</th></tr></thead>
+					<tbody>
+					{% for entry in report.compliance %}
+						<tr><td>{{ entry.framework }}</td><td>{{ entry.reference }}</td><td>{{ entry.evidence }}</td></tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</section>
+{% endif %}

@@ -1,0 +1,43 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-events-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-events-h">{{ labels.events.title ?? 'Recent security events' }}</h3>
+		<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_events'}) }}">{{ labels.events.viewAll ?? 'All events' }} {{ i.icon('arrow-right') }}</a>
+	</div>
+
+	<div class="secsuite-card__body">
+	{% if data.recentEvents is empty %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {emptyTitle: labels.events.emptyTitle ?? 'No recent security events', emptyBody: labels.events.emptyBody ?? 'Nothing has been recorded recently.'} only %}
+	{% else %}
+		<div class="secsuite-events">
+		{% for e in data.recentEvents %}
+			<div class="secsuite-event" data-token="{{ e.severity.token }}">
+				<span class="secsuite-event__time">{{ e.timestamp|date('H:i') }}</span>
+				<span class="secsuite-event__icon">{{ i.icon(e.type.icon) }}</span>
+				<div class="secsuite-event__body">
+					<div class="secsuite-event__title">{{ e.title }}</div>
+					{% if e.detail %}<div class="secsuite-event__detail">{{ e.detail }}</div>{% endif %}
+					<div class="secsuite-event__tags">
+						<span class="secsuite-badge" data-token="{{ e.severity.token }}">{{ labels.severity[e.severity.value] ?? e.severity.value }}</span>
+						{% if e.username %}<span class="secsuite-chip secsuite-mono">{{ labels.events.user ?? 'user' }}: {{ e.username }}</span>{% endif %}
+						{% if e.ip %}<span class="secsuite-chip secsuite-mono">{{ e.ip }}</span>{% endif %}
+						{% if e.source %}<span class="secsuite-chip">{{ e.source }}</span>{% endif %}
+					</div>
+				</div>
+			</div>
+		{% endfor %}
+		</div>
+	{% endif %}
+	</div>
+</section>

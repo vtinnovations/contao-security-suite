@@ -1,0 +1,46 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — filter-form field macros.
+ #
+ # All filter forms are plain GET forms to the Contao backend route: the module
+ # re-reads and re-validates every value server-side (see FindingCriteria /
+ # EventCriteria). No filtering happens in JavaScript.
+ #}
+
+{#
+ # options: a {value: label} map; current: selected value (string|null).
+ # allLabel: when not null, prepends an option with value '' (e.g. "All").
+ #}
+{% macro select(name, label, options, current, allLabel = null) %}
+	<label class="secsuite-field">
+		<span class="secsuite-field__label">{{ label }}</span>
+		<select class="secsuite-field__control" name="{{ name }}">
+			{% if allLabel is not null %}
+				<option value=""{{ current in [null, ''] ? ' selected' }}>{{ allLabel }}</option>
+			{% endif %}
+			{% for value, text in options %}
+				<option value="{{ value }}"{{ value == current ? ' selected' }}>{{ text }}</option>
+			{% endfor %}
+		</select>
+	</label>
+{% endmacro %}
+
+{% macro text(name, label, value, placeholder = '') %}
+	<label class="secsuite-field">
+		<span class="secsuite-field__label">{{ label }}</span>
+		<input class="secsuite-field__control" type="search" name="{{ name }}" value="{{ value|default('') }}" placeholder="{{ placeholder }}" autocomplete="off">
+	</label>
+{% endmacro %}
+
+{% macro date(name, label, value) %}
+	<label class="secsuite-field">
+		<span class="secsuite-field__label">{{ label }}</span>
+		<input class="secsuite-field__control" type="date" name="{{ name }}" value="{{ value|default('') }}">
+	</label>
+{% endmacro %}

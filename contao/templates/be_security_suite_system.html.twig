@@ -1,0 +1,91 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — System security audit.
+ #
+ # Real, current environment/runtime data — never phpinfo(), never a raw
+ # key/value dump, never a secret. Values that cannot be determined show
+ # "Not evaluated", never "Healthy".
+ #
+ # Context: view (System\SystemReport), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set c = labels.systemPage ?? {} %}
+{% set groupTitles = c.group ?? {} %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		{% if view.hasScore %}<span>{{ i.icon('module-system') }} {{ c.systemScore ?? 'System security score' }}: <b>{{ view.score }}/100</b></span>{% endif %}
+		{% if view.lastScanAt %}<span>{{ c.lastScan ?? 'Last audit' }}: <b>{{ view.lastScanAt|date('d.m.Y H:i') }}</b></span>{% else %}<span><b>{{ c.neverScanned ?? 'No audit has run yet' }}</b></span>{% endif %}
+		<span>{{ c.openFindings ?? 'Open system findings' }}: <b>{{ view.attentionCount }}</b></span>
+	</div>
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{% if view.findings is not empty %}
+		<section class="secsuite-card" aria-labelledby="secsuite-sys-findings-h">
+			<div class="secsuite-card__head">
+				<h3 class="secsuite-card__title" id="secsuite-sys-findings-h">{{ c.findingsTitle ?? 'Current system findings' }}</h3>
+				<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_issues', category: 'server_configuration'}) }}">{{ c.allIssues ?? 'All issues' }} {{ i.icon('arrow-right') }}</a>
+			</div>
+			<div class="secsuite-list">
+			{% for f in view.findings %}
+				<article class="secsuite-finding">
+					<div class="secsuite-finding__badges">{{ ui.severityBadge(f.severity, labels) }}</div>
+					<div>
+						<div class="secsuite-finding__title">{{ f.title }}</div>
+						<p class="secsuite-finding__summary">{{ f.summary }}</p>
+						{% if f.affectedComponent %}<div class="secsuite-finding__meta"><span>{{ labels.findings.affected ?? 'Affected' }}: <b>{{ f.affectedComponent }}</b></span></div>{% endif %}
+					</div>
+				</article>
+			{% endfor %}
+			</div>
+		</section>
+	{% endif %}
+
+	{% for groupKey, facts in view.groups %}
+		<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-sys-{{ groupKey }}-h">
+			<div class="secsuite-card__head">
+				<h3 class="secsuite-card__title" id="secsuite-sys-{{ groupKey }}-h">{{ (groupTitles[groupKey]) ?? groupKey|capitalize }}</h3>
+			</div>
+			<div class="secsuite-card__body">
+				<div class="secsuite-table__scroll">
+					<table class="secsuite-table secsuite-systable">
+						<tbody>
+						{% for fact in facts %}
+							<tr>
+								<td>{{ fact.label }}</td>
+								<td><span class="secsuite-statusval" data-token="{{ fact.token }}">{{ fact.value }}</span></td>
+								<td>{{ fact.note ?? '' }}</td>
+							</tr>
+						{% endfor %}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</section>
+	{% endfor %}
+
+	<div class="secsuite-callout" data-token="info">{{ i.icon('discipline-audit') }}<div>
+		<b>{{ c.auditOnlyTitle ?? 'Audit only' }}</b>
+		{{ c.auditOnlyBody ?? 'This screen reads configuration and never changes it, and never displays secrets (APP_SECRET, database or SMTP passwords, API keys, tokens or private keys). Fix flagged items in your php.ini, web-server config or Contao environment.' }}
+	</div></div>
+{% endblock %}

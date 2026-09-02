@@ -1,0 +1,48 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — login-activity bar chart (CSS only).
+ #
+ # Context: trend (LoginSecurity\LoginTrend), trendRange (string), moduleKey, labels
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set t = labels.loginPage.trend %}
+{% set max = trend.max %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-logintrend-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-logintrend-h">{{ t.title }}</h3>
+		<span class="secsuite-range" role="group">
+			{% for key, label in {'24h': t.range24h, '7d': t.range7d, '30d': t.range30d} %}
+				<a href="{{ path('contao_backend', {do: moduleKey, trend: key}) }}"
+					class="secsuite-range__opt{{ key == trendRange ? ' is-on' }}"
+					{{ key == trendRange ? 'aria-current="true"' }}>{{ label }}</a>
+			{% endfor %}
+		</span>
+	</div>
+
+	{% if trend.isEmpty %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'discipline-monitor', emptyTone: 'info', emptyTitle: t.empty, emptyBody: null} only %}
+	{% else %}
+		<div class="secsuite-bars2" role="img" aria-label="{{ t.title }}">
+			{% for idx in 0..(trend.labels|length - 1) %}
+				<span class="secsuite-bars2__col" title="{{ trend.labels[idx] }} · {{ t.failed }} {{ trend.failed[idx] }} · {{ t.successful }} {{ trend.successful[idx] }}">
+					<span class="secsuite-bars2__stack">
+						<span class="secsuite-bars2__bar" data-token="high" style="height:{{ (trend.failed[idx] / max * 100)|round }}%"></span>
+						<span class="secsuite-bars2__bar" data-token="positive" style="height:{{ (trend.successful[idx] / max * 100)|round }}%"></span>
+					</span>
+				</span>
+			{% endfor %}
+		</div>
+		<div class="secsuite-legend">
+			<span class="secsuite-legend__item"><span class="secsuite-legend__swatch" data-token="high"></span>{{ t.failed }} <span class="secsuite-legend__count">{{ trend.failedTotal }}</span></span>
+			<span class="secsuite-legend__item"><span class="secsuite-legend__swatch" data-token="positive"></span>{{ t.successful }} <span class="secsuite-legend__count">{{ trend.successfulTotal }}</span></span>
+		</div>
+	{% endif %}
+</section>

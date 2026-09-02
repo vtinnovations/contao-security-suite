@@ -1,0 +1,289 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Login Security.
+ #
+ # Real backend authentication statistics and attack intelligence from recorded
+ # login events and current tl_user data. MONITOR + AUDIT only: this screen
+ # never blocks, throttles or enforces anything.
+ #
+ # Context: view (LoginSecurity\LoginSecurityView), trendRange, labels, moduleKey, tabs
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set p = labels.loginPage %}
+{% set s = view.userSnapshot %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		{% if view.monitoringSince %}
+			<span>{{ i.icon('clock') }} {{ labels.dashboard.monitoringSince }} {{ view.monitoringSince|date('d.m.Y') }}</span>
+		{% else %}
+			<span>{{ labels.dashboard.monitoringStarted }}</span>
+		{% endif %}
+	</div>
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{# ---- metrics ---- #}
+	<section class="secsuite-card secsuite-card--flush">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ p.metrics }}</h3></div>
+		<div class="secsuite-card__body">
+			<div class="secsuite-kpis">
+				{% set metrics = [
+					{k: 'failed24h', v: view.failed24h, token: view.failed24h > 0 ? 'warning' : 'positive'},
+					{k: 'failed3d', v: view.failed3d, token: view.failed3d > 0 ? 'warning' : 'positive'},
+					{k: 'failed7d', v: view.failed7d, token: view.failed7d > 0 ? 'warning' : 'positive'},
+					{k: 'failed30d', v: view.failed30d, token: view.failed30d > 0 ? 'warning' : 'positive'},
+					{k: 'successful7d', v: view.successful7d, token: 'positive'},
+					{k: 'successful30d', v: view.successful30d, token: 'positive'},
+					{k: 'uniqueIps', v: view.uniqueAttackingIps, token: view.uniqueAttackingIps > 0 ? 'warning' : 'neutral'},
+					{k: 'usernamesTargeted', v: view.usernamesTargeted, token: 'neutral'},
+					{k: 'validUsersTargeted', v: view.validUsersTargeted, token: view.validUsersTargeted > 0 ? 'high' : 'neutral'},
+					{k: 'adminUsernamesTargeted', v: view.adminUsernamesTargeted, token: view.adminUsernamesTargeted > 0 ? 'critical' : 'neutral'},
+					{k: 'clusters', v: view.suspiciousClusterCount, token: view.suspiciousClusterCount > 0 ? 'high' : 'positive'}
+				] %}
+				{% for m in metrics %}
+					<div class="secsuite-kpi" data-token="{{ m.token }}">
+						<span class="secsuite-kpi__label">{{ p.metric[m.k] }}</span>
+						<span class="secsuite-kpi__value">{{ m.v }}</span>
+					</div>
+				{% endfor %}
+			</div>
+		</div>
+	</section>
+
+	{# ---- failed-login intelligence ---- #}
+	<section class="secsuite-card" aria-labelledby="secsuite-login-clusters-h">
+		<div class="secsuite-card__head">
+			<h3 class="secsuite-card__title" id="secsuite-login-clusters-h">{{ p.clusters.title }}</h3>
+			<span class="secsuite-card__hint">{{ p.clusters.hint|format(view.clusters is not empty ? view.clusters[0].windowDays : 3) }}</span>
+		</div>
+		{% if view.clusters is empty %}
+			{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'severity-healthy', emptyTone: 'positive', emptyTitle: p.clusters.empty, emptyBody: null} only %}
+		{% else %}
+			<div class="secsuite-list">
+				{% for idx, cl in view.clusters %}
+					<article class="secsuite-cluster" data-token="{{ cl.severity.token }}">
+						<div class="secsuite-cluster__head">
+							{{ ui.severityBadge(cl.severity, labels) }}
+							<b>{{ p.classification[cl.kind.value] ?? cl.kind.value }}</b>
+						</div>
+						<p class="secsuite-cluster__text">{{ view.clusterAssessments[idx] }}</p>
+						<div class="secsuite-finding__meta">
+							<span>{{ cl.attempts }} {{ p.clusters.attempts }}</span>
+							{% if cl.username %}<span class="secsuite-mono">{{ cl.username }}</span>{% endif %}
+							{% if cl.ip %}<span class="secsuite-mono">{{ cl.ip }}</span>{% endif %}
+							{% if cl.distinctIps > 1 %}<span>{{ cl.distinctIps }} {{ p.clusters.sources }}</span>{% endif %}
+							{% if cl.distinctUsernames > 1 %}<span>{{ cl.distinctUsernames }} {{ p.clusters.usernames }}</span>{% endif %}
+							<span>{{ p.clusters.lastSeen }}: <b>{{ cl.lastSeen|date('d.m. H:i') }}</b></span>
+						</div>
+					</article>
+				{% endfor %}
+			</div>
+		{% endif %}
+	</section>
+
+	<div class="secsuite__grid">
+		{# ---- targeted usernames ---- #}
+		<div class="secsuite__col-6">
+			<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-login-targeted-h">
+				<div class="secsuite-card__head">
+					<h3 class="secsuite-card__title" id="secsuite-login-targeted-h">{{ p.targeted.title }}</h3>
+				</div>
+				<div class="secsuite-card__body">
+				{% if view.targetedAccounts is empty %}
+					{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'severity-healthy', emptyTone: 'positive', emptyTitle: p.targeted.empty, emptyBody: null} only %}
+				{% else %}
+					<div class="secsuite-table__scroll">
+					<table class="secsuite-table">
+						<thead><tr>
+							<th>{{ labels.filters.username }}</th>
+							<th style="text-align:right">{{ p.targeted.attempts }}</th>
+							<th style="text-align:right">{{ p.targeted.ips }}</th>
+							<th>{{ p.targeted.validity }}</th>
+							<th>{{ p.targeted.lastSeen }}</th>
+						</tr></thead>
+						<tbody>
+						{% for u in view.targetedAccounts %}
+							<tr>
+								<td><code class="secsuite-mono">{{ u.username }}</code></td>
+								<td style="text-align:right;font-variant-numeric:tabular-nums">{{ u.attempts }}</td>
+								<td style="text-align:right;font-variant-numeric:tabular-nums">{{ u.distinctIps }}</td>
+								<td><span class="secsuite-badge secsuite-badge--plain" data-token="{{ u.classification.token }}">{{ p.targeted[u.classification.value == 'valid_administrator' ? 'validAdmin' : (u.classification.value == 'valid_user' ? 'validUser' : 'unknown')] }}</span></td>
+								<td class="secsuite-nowrap">{{ u.lastSeen|date('d.m. H:i') }}</td>
+							</tr>
+						{% endfor %}
+						</tbody>
+					</table>
+					</div>
+					<p class="secsuite-card__hint" style="padding-top:8px">{{ p.targeted.hint }}</p>
+				{% endif %}
+				</div>
+			</section>
+		</div>
+
+		{# ---- source IP intelligence ---- #}
+		<div class="secsuite__col-6">
+			<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-login-sources-h">
+				<div class="secsuite-card__head">
+					<h3 class="secsuite-card__title" id="secsuite-login-sources-h">{{ p.sources.title }}</h3>
+				</div>
+				<div class="secsuite-card__body">
+				{% if view.sources is empty %}
+					{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'severity-healthy', emptyTone: 'positive', emptyTitle: p.sources.empty, emptyBody: null} only %}
+				{% else %}
+					<div class="secsuite-table__scroll">
+					<table class="secsuite-table">
+						<thead><tr>
+							<th>{{ p.sources.ip }}</th>
+							<th style="text-align:right">{{ p.sources.attempts }}</th>
+							<th style="text-align:right">{{ p.sources.usernames }}</th>
+							<th>{{ p.sources.lastSeen }}</th>
+							<th>{{ p.sources.successAfter }}</th>
+						</tr></thead>
+						<tbody>
+						{% for src in view.sources %}
+							<tr>
+								<td><code class="secsuite-mono">{{ src.ip }}</code></td>
+								<td style="text-align:right;font-variant-numeric:tabular-nums">{{ src.attempts }}</td>
+								<td style="text-align:right;font-variant-numeric:tabular-nums">{{ src.distinctUsernames }}</td>
+								<td class="secsuite-nowrap">{{ src.lastSeen|date('d.m. H:i') }}</td>
+								<td>{% if src.succeededAfterFailures %}<span class="secsuite-badge" data-token="high">{{ p.sources.successAfter }}</span>{% else %}—{% endif %}</td>
+							</tr>
+						{% endfor %}
+						</tbody>
+					</table>
+					</div>
+					<p class="secsuite-card__hint" style="padding-top:8px">{{ p.sources.hint }}</p>
+				{% endif %}
+				</div>
+			</section>
+		</div>
+	</div>
+
+	{# ---- trends ---- #}
+	{% include "@Contao/security_suite/_login_trend.html.twig" with {trend: view.trends[trendRange], trendRange: trendRange, moduleKey: moduleKey, labels: labels} only %}
+
+	{# ---- recent successful logins ---- #}
+	<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-login-success-h">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-login-success-h">{{ p.success.title }}</h3></div>
+		<div class="secsuite-card__body">
+		{% if view.recentSuccesses is empty %}
+			{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'event-login-ok', emptyTone: 'info', emptyTitle: p.success.empty, emptyBody: null} only %}
+		{% else %}
+			<div class="secsuite-table__scroll">
+			<table class="secsuite-table">
+				<thead><tr>
+					<th>{{ p.success.user }}</th>
+					<th>{{ p.success.time }}</th>
+					<th>{{ p.success.ip }}</th>
+					<th>{{ p.success.device }}</th>
+					<th></th>
+				</tr></thead>
+				<tbody>
+				{% for r in view.recentSuccesses %}
+					<tr{{ r.followedFailures ? ' data-token="high"' }}>
+						<td><code class="secsuite-mono">{{ r.username }}</code>{% if r.isAdmin %} <span class="secsuite-badge secsuite-badge--plain" data-token="critical">{{ p.success.admin }}</span>{% endif %}</td>
+						<td class="secsuite-nowrap">{{ r.at|date('d.m.Y H:i') }}</td>
+						<td><code class="secsuite-mono">{{ r.ip ?? '—' }}</code></td>
+						<td>{{ r.device ?? '—' }}</td>
+						<td>{% if r.followedFailures %}<span class="secsuite-badge" data-token="high">{{ p.success.followedFailures|format(r.precedingFailures) }}</span>{% endif %}</td>
+					</tr>
+				{% endfor %}
+				</tbody>
+			</table>
+			</div>
+		{% endif %}
+		</div>
+	</section>
+
+	{# ---- backend account security ---- #}
+	<section class="secsuite-card" aria-labelledby="secsuite-login-accounts-h">
+		<div class="secsuite-card__head">
+			<h3 class="secsuite-card__title" id="secsuite-login-accounts-h">{{ p.accounts.title }}</h3>
+			<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'user'}) }}">{{ p.accounts.manageUsers }} {{ i.icon('arrow-right') }}</a>
+		</div>
+
+		{% if not s.available %}
+			<div class="secsuite-callout" data-token="neutral">{{ i.icon('severity-info') }}<div>{{ p.accounts.unavailable }}</div></div>
+		{% else %}
+			<div class="secsuite-scan__grid">
+				<span class="secsuite-scan__cell"><b>{{ s.total }}</b><span>{{ p.accounts.total }}</span></span>
+				<span class="secsuite-scan__cell"><b>{{ s.active }}</b><span>{{ p.accounts.active }}</span></span>
+				<span class="secsuite-scan__cell"><b>{{ s.admins }}</b><span>{{ p.accounts.admins }}</span></span>
+				<span class="secsuite-scan__cell"><b>{{ s.disabled }}</b><span>{{ p.accounts.disabled }}</span></span>
+				<span class="secsuite-scan__cell" data-token="positive"><b style="color:var(--tok)">{{ s.activeTwoFactorUsers }}</b><span>{{ p.accounts.twoFactor }}</span></span>
+				<span class="secsuite-scan__cell" data-token="{{ s.activeAdminsWithoutTwoFactor > 0 ? 'high' : 'positive' }}"><b style="color:var(--tok)">{{ s.activeAdminsWithoutTwoFactor }}</b><span>{{ p.accounts.adminsNo2fa }}</span></span>
+			</div>
+
+			<div class="secsuite-callout" data-token="{{ view.protection.twoFactorEnforced ? 'positive' : (s.activeAdminsWithoutTwoFactor > 0 ? 'high' : 'info') }}">
+				{{ i.icon('discipline-audit') }}
+				<div>
+					<b>{{ p.twoFactor.title }}</b>
+					{% if view.protection.twoFactorEnforced %}
+						{{ p.twoFactor.enforced }}
+					{% else %}
+						{{ p.twoFactor.protected|format(s.activeTwoFactorUsers, s.active) }}
+						{% if s.activeAdminsWithoutTwoFactor > 0 %} · {{ p.twoFactor.adminsAttention|format(s.activeAdminsWithoutTwoFactor) }}{% endif %}
+					{% endif %}
+				</div>
+			</div>
+
+			<div>
+				<p class="secsuite-section-label">{{ i.icon('module-users') }} {{ p.accounts.concernsTitle }}</p>
+				{% if view.accountConcerns is empty %}
+					<p class="secsuite-card__hint">{{ p.accounts.concernsEmpty }}</p>
+				{% else %}
+					<div class="secsuite-list">
+						{% for concern in view.accountConcerns %}
+							<div class="secsuite-rank" data-token="{{ concern.severity.token }}">
+								<span>
+									<span class="secsuite-rank__name">{{ concern.username }}</span>
+									{% if concern.isAdmin %}<span class="secsuite-badge secsuite-badge--plain" data-token="critical" style="margin-left:6px">{{ p.success.admin }}</span>{% endif %}
+									<span class="secsuite-muted" style="display:block;font-size:11.5px;margin-top:3px">{{ p.accounts.reason[concern.reasonKey] ?? concern.reasonKey }}</span>
+								</span>
+								<span class="secsuite-rank__count secsuite-nowrap" style="font-size:11.5px">
+									{{ p.accounts.lastLogin }}: {{ concern.lastLogin ? concern.lastLogin|date('d.m.Y') : p.accounts.neverLoggedIn }}
+								</span>
+							</div>
+						{% endfor %}
+					</div>
+				{% endif %}
+			</div>
+		{% endif %}
+	</section>
+
+	{# ---- login protection status ---- #}
+	<section class="secsuite-card" aria-labelledby="secsuite-login-protection-h">
+		<h3 class="secsuite-card__title" id="secsuite-login-protection-h">{{ p.protection.title }}</h3>
+		<div class="secsuite-callout" data-token="info">
+			{{ i.icon('discipline-monitor') }}
+			<div>{{ p.protection.suiteMonitorOnly }}<br>{{ p.protection.contaoThrottling }}</div>
+		</div>
+		<div class="secsuite-control" data-token="neutral">
+			<span class="secsuite-control__name">{{ i.icon('discipline-protect') }} {{ p.protection.ipBlocking }}</span>
+			<span class="secsuite-control__state">{{ p.protection.ipBlockingNote }}</span>
+			<span class="secsuite-control__foot">
+				<span class="secsuite-badge" data-token="neutral">{{ p.protection.ipBlockingNotConfigured }}</span>
+			</span>
+		</div>
+	</section>
+{% endblock %}

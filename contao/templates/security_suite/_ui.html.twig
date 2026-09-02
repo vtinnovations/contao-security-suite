@@ -1,0 +1,76 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — reusable UI macros (design system primitives).
+ #
+ # Severity and status are never colour-only: every badge pairs an icon and a
+ # text label with its colour token.
+ #
+ # Each macro imports the icon macros locally: Twig macros do not inherit a
+ # template-level import.
+ #}
+{% macro severityBadge(severity, labels, plain = false) %}
+	{% import "@Contao/security_suite/_icons.html.twig" as i %}
+	<span class="secsuite-badge{{ plain ? ' secsuite-badge--plain' }}" data-token="{{ severity.token }}">
+		{{- i.icon(severity.icon) -}}
+		{{ labels.severity[severity.value] ?? severity.value|capitalize }}
+	</span>
+{% endmacro %}
+
+{% macro statusBadge(value, token, label) %}
+	<span class="secsuite-badge" data-token="{{ token }}">{{ label }}</span>
+{% endmacro %}
+
+{% macro disciplineChip(discipline, labels) %}
+	{% import "@Contao/security_suite/_icons.html.twig" as i %}
+	<span class="secsuite-chip" title="{{ labels.discipline.hint[discipline.value] ?? '' }}">
+		{{- i.icon(discipline.icon) -}}
+		{{ labels.discipline.name[discipline.value] ?? discipline.value|capitalize }}
+	</span>
+{% endmacro %}
+
+{#
+ # Renders a signed delta. When `invert` is true a rising value is unwanted
+ # (e.g. failed logins) and is shown in the warning colour.
+ #}
+{% macro delta(value, labels, invert = false, suffix = '') %}
+	{% import "@Contao/security_suite/_icons.html.twig" as i %}
+	{% if value is null %}
+		<span class="secsuite-delta secsuite-delta--flat">{{ labels.trend.noChange ?? '—' }}</span>
+	{% else %}
+		{% set positive = value > 0 %}
+		{% set good = invert ? not positive : positive %}
+		{% set cls = value == 0 ? 'flat' : (good ? 'up' : 'down') %}
+		{% set glyph = value == 0 ? 'trend-flat' : (positive ? 'trend-up' : 'trend-down') %}
+		<span class="secsuite-delta secsuite-delta--{{ cls }}">
+			{{- i.icon(glyph) -}}
+			{{ value > 0 ? '+' }}{{ value }}{{ suffix }}
+		</span>
+	{% endif %}
+{% endmacro %}
+
+{% macro sparkline(spark, token) %}
+	<svg class="secsuite-sparkline" data-token="{{ token }}" viewBox="0 0 {{ spark.width }} {{ spark.height }}" preserveAspectRatio="none" role="img" aria-hidden="true">
+		{% if spark.area %}<path class="fill" d="{{ spark.area }}"/>{% endif %}
+		<polyline class="stroke" points="{{ spark.points }}"/>
+	</svg>
+{% endmacro %}
+
+{% macro sectionLabel(icon, text) %}
+	{% import "@Contao/security_suite/_icons.html.twig" as i %}
+	<p class="secsuite-section-label">{{ i.icon(icon) }}{{ text }}</p>
+{% endmacro %}
+
+{% macro cardHead(title, link = null, linkLabel = null, hint = null) %}
+	{% import "@Contao/security_suite/_icons.html.twig" as i %}
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title">{{ title }}</h3>
+		{% if hint %}<span class="secsuite-card__hint">{{ hint }}</span>{% endif %}
+		{% if link %}<a class="secsuite-card__link" href="{{ link }}">{{ linkLabel }} {{ i.icon('arrow-right') }}</a>{% endif %}
+	</div>
+{% endmacro %}

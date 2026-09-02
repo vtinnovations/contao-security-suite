@@ -1,0 +1,210 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Users & Access audit.
+ #
+ # A read-only audit of Contao backend accounts, groups, permissions and 2FA
+ # coverage. It never changes an account or Contao authentication — every action
+ # link points at Contao's own user administration.
+ #
+ # Context: view (Users\UserAccessView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set c = labels.usersPage ?? {} %}
+{% set base = view.criteria.toQuery() %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{% if not view.available %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'module-users', emptyTone: 'info', emptyTitle: (c.unavailableTitle ?? 'The backend user table could not be read'), emptyBody: (c.unavailableBody ?? 'Check the database connection and try again.')} only %}
+	{% else %}
+
+	{# ---- inventory ---- #}
+	<section class="secsuite-card secsuite-card--flush">
+		<div class="secsuite-card__head">
+			<h3 class="secsuite-card__title">{{ c.inventoryTitle ?? 'Account inventory' }}</h3>
+			<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'user'}) }}">{{ c.manageUsers ?? 'Manage backend users' }} {{ i.icon('external') }}</a>
+		</div>
+		<div class="secsuite-card__body">
+			<div class="secsuite-kpis">
+				{% set cells = [
+					['total', c.total ?? 'Accounts', 'neutral'],
+					['active', c.active ?? 'Active', 'neutral'],
+					['disabled', c.disabled ?? 'Disabled', 'neutral'],
+					['admins', c.admins ?? 'Administrators', 'info'],
+					['adminsWithoutTwoFactor', c.adminsNo2fa ?? 'Admins without 2FA', view.inv('adminsWithoutTwoFactor') > 0 ? 'warning' : 'positive'],
+					['noTwoFactor', c.noTwoFactor ?? 'Without 2FA', view.inv('noTwoFactor') > 0 ? 'warning' : 'positive'],
+					['staleAdmins', c.staleAdmins ?? 'Stale admins (180d)', view.inv('staleAdmins') > 0 ? 'warning' : 'positive'],
+					['neverLoggedIn', c.neverLoggedIn ?? 'Never logged in', 'neutral'],
+				] %}
+				{% for cell in cells %}
+					<div class="secsuite-kpi" data-token="{{ cell[2] }}">
+						<span class="secsuite-kpi__label">{{ cell[1] }}</span>
+						<span class="secsuite-kpi__value">{{ view.inv(cell[0]) }}</span>
+					</div>
+				{% endfor %}
+			</div>
+			<p class="secsuite-actions__note">
+				{{ c.twoFactorEnforced ?? 'Global backend 2FA enforcement (contao.security.two_factor.enforce_backend)' }}:
+				<b>{{ view.enforceBackendTwoFactor ? (c.on ?? 'on') : (c.off ?? 'off') }}</b>
+			</p>
+		</div>
+	</section>
+
+	{# ---- audit concerns ---- #}
+	<section class="secsuite-card" aria-labelledby="secsuite-users-concerns-h">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-users-concerns-h">{{ c.concernsTitle ?? 'Accounts and groups requiring attention' }}</h3></div>
+		{% if not view.hasConcerns %}
+			{% include "@Contao/security_suite/_empty.html.twig" with {emptyTitle: (c.concernsEmpty ?? 'No backend accounts or groups currently require attention.')} only %}
+		{% else %}
+			<div class="secsuite-list">
+			{% for concern in view.concerns %}
+				<article class="secsuite-finding">
+					<div class="secsuite-finding__badges">{{ ui.severityBadge(concern.severity, labels) }}</div>
+					<div>
+						<div class="secsuite-finding__title">{{ concern.subject }}</div>
+						<p class="secsuite-finding__summary">{{ concern.detail }}</p>
+					</div>
+				</article>
+			{% endfor %}
+			</div>
+		{% endif %}
+	</section>
+
+	{# ---- account table ---- #}
+	<form class="secsuite-filters" method="get" action="{{ path('contao_backend') }}">
+		<input type="hidden" name="do" value="{{ moduleKey }}">
+		<div class="secsuite-filters__row">
+			<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.search ?? 'Search' }}</span>
+				<input class="secsuite-field__control" type="search" name="q" value="{{ view.criteria.search }}" placeholder="{{ c.searchPlaceholder ?? 'Username or name' }}"></label>
+			<label class="secsuite-field"><span class="secsuite-field__label">{{ c.role ?? 'Role' }}</span>
+				<select class="secsuite-field__control" name="role">
+					{% for opt in ['all','admin','user'] %}<option value="{{ opt }}"{{ view.criteria.role == opt ? ' selected' }}>{{ (c.roleOption[opt]) ?? opt|capitalize }}</option>{% endfor %}
+				</select></label>
+			<label class="secsuite-field"><span class="secsuite-field__label">2FA</span>
+				<select class="secsuite-field__control" name="twofa">
+					{% for opt in ['all','with','without'] %}<option value="{{ opt }}"{{ view.criteria.twoFactor == opt ? ' selected' }}>{{ (c.twofaOption[opt]) ?? opt|capitalize }}</option>{% endfor %}
+				</select></label>
+			<label class="secsuite-field"><span class="secsuite-field__label">{{ c.state ?? 'State' }}</span>
+				<select class="secsuite-field__control" name="state">
+					{% for opt in ['all','active','disabled'] %}<option value="{{ opt }}"{{ view.criteria.state == opt ? ' selected' }}>{{ (c.stateOption[opt]) ?? opt|capitalize }}</option>{% endfor %}
+				</select></label>
+			<label class="secsuite-field"><span class="secsuite-field__label">{{ c.group ?? 'Group' }}</span>
+				<select class="secsuite-field__control" name="group">
+					<option value="">{{ labels.filters.all ?? 'All' }}</option>
+					{% for g in view.groupFilterOptions %}<option value="{{ g.id }}"{{ view.criteria.groupId == g.id ? ' selected' }}>{{ g.name }}</option>{% endfor %}
+				</select></label>
+			<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.sort ?? 'Sort' }}</span>
+				<select class="secsuite-field__control" name="sort">
+					{% for opt in ['username','last_login','created','attention'] %}<option value="{{ opt }}"{{ view.criteria.sort == opt ? ' selected' }}>{{ (c.sortOption[opt]) ?? opt|replace({'_':' '})|capitalize }}</option>{% endfor %}
+				</select></label>
+		</div>
+		<div class="secsuite-filters__actions">
+			<button type="submit" class="secsuite-btn secsuite-btn--sm">{{ labels.filters.apply ?? 'Apply' }}</button>
+			<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: moduleKey}) }}">{{ labels.filters.reset ?? 'Reset' }}</a>
+		</div>
+	</form>
+
+	<section class="secsuite-card secsuite-card--flush">
+		<div class="secsuite-card__head">
+			<h3 class="secsuite-card__title">{{ c.accountsTitle ?? 'Backend accounts' }}</h3>
+			<span class="secsuite-card__hint">{{ view.totalAccounts }} {{ c.accountsCount ?? 'accounts' }}</span>
+		</div>
+		<div class="secsuite-table__scroll">
+			<table class="secsuite-table">
+				<thead><tr>
+					<th>{{ c.colUser ?? 'User' }}</th>
+					<th>{{ c.colRole ?? 'Role' }}</th>
+					<th>{{ c.colState ?? 'State' }}</th>
+					<th>2FA</th>
+					<th>{{ c.colGroups ?? 'Groups' }}</th>
+					<th>{{ c.colLastLogin ?? 'Last login' }}</th>
+				</tr></thead>
+				<tbody>
+				{% for a in view.accounts %}
+					<tr>
+						<td><b>{{ a.username }}</b>{% if a.name and a.name != a.username %}<br><span class="secsuite-muted">{{ a.name }}</span>{% endif %}</td>
+						<td>{% if a.isAdmin %}<span class="secsuite-badge" data-token="info">{{ c.admin ?? 'Administrator' }}</span>{% else %}<span class="secsuite-muted">{{ c.user ?? 'User' }}</span>{% endif %}</td>
+						<td>
+							{% if a.isDisabled %}<span class="secsuite-badge" data-token="warning">{{ c.disabledState ?? 'Disabled' }}</span>
+							{% elseif a.isActive %}<span class="secsuite-badge" data-token="positive">{{ c.activeState ?? 'Active' }}</span>
+							{% else %}<span class="secsuite-badge" data-token="neutral">{{ c.inactiveState ?? 'Outside window' }}</span>{% endif %}
+							{% if a.locked %} <span class="secsuite-badge" data-token="high">{{ c.locked ?? 'Locked' }}</span>{% endif %}
+						</td>
+						<td>{% if a.hasTwoFactor %}{{ i.icon('severity-success') }}{% else %}<span class="secsuite-badge" data-token="{{ a.isActive and a.isAdmin ? 'high' : 'warning' }}">{{ c.no2fa ?? 'No' }}</span>{% endif %}</td>
+						<td class="secsuite-muted">
+							{%- if a.isAdmin -%}{{ c.allAccess ?? 'all (admin)' }}
+							{%- elseif a.groupIds is empty -%}—
+							{%- else -%}{% for gid in a.groupIds %}{{ view.groupNames[gid] ?? ('#' ~ gid) }}{{ not loop.last ? ', ' }}{% endfor %}{%- endif -%}
+						</td>
+						<td class="secsuite-muted">{{ a.lastLogin ? a.lastLogin|date('d.m.Y') : (c.never ?? 'never') }}</td>
+					</tr>
+				{% endfor %}
+				{% if view.accounts is empty %}<tr><td colspan="6" class="secsuite-muted">{{ c.noAccountsMatch ?? 'No accounts match the current filters.' }}</td></tr>{% endif %}
+				</tbody>
+			</table>
+		</div>
+		{% if view.pageCount > 1 %}
+			<nav class="secsuite-pager">
+				{% if view.page > 1 %}<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', base|merge({do: moduleKey, page: view.page - 1})) }}">{{ labels.pagination.previous ?? 'Previous' }}</a>{% endif %}
+				<span class="secsuite-pager__status">{{ (labels.pagination.page ?? 'Page %d of %d')|format(view.page, view.pageCount) }}</span>
+				{% if view.page < view.pageCount %}<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', base|merge({do: moduleKey, page: view.page + 1})) }}">{{ labels.pagination.next ?? 'Next' }}</a>{% endif %}
+			</nav>
+		{% endif %}
+	</section>
+
+	{# ---- groups & permission matrix ---- #}
+	<section class="secsuite-card">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.matrixTitle ?? 'Group permission overview' }}</h3></div>
+		{% if view.groups is empty %}
+			{% include "@Contao/security_suite/_empty.html.twig" with {emptyTone: 'info', emptyIcon: 'module-users', emptyTitle: (c.noGroups ?? 'No backend user groups are configured.'), emptyBody: (c.noGroupsBody ?? 'Non-administrator access is granted through groups. Administrators bypass all group permissions.')} only %}
+		{% else %}
+			<div class="secsuite-table__scroll">
+				<table class="secsuite-table">
+					<thead><tr>
+						<th>{{ c.colGroup ?? 'Group' }}</th>
+						<th>{{ c.colMembers ?? 'Members' }}</th>
+						{% for capKey, capLabel in view.matrix.capabilities %}<th>{{ (c.capability[capKey]) ?? capLabel }}</th>{% endfor %}
+					</tr></thead>
+					<tbody>
+					{% for g in view.groups %}
+						<tr>
+							<td><b>{{ g.name }}</b>{% if g.isDisabled %} <span class="secsuite-badge" data-token="neutral">{{ c.groupDisabled ?? 'disabled' }}</span>{% endif %}
+								{% if g.isBroadlyPrivileged %}<br><span class="secsuite-muted">{{ g.reviewFlags|join('; ') }}</span>{% endif %}
+							</td>
+							<td>{{ g.memberCount }}</td>
+							{% for capKey, capLabel in view.matrix.capabilities %}
+								<td>{{ (view.matrix.grid[g.id][capKey]) ?? false ? i.icon('severity-warning') : '·' }}</td>
+							{% endfor %}
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+			<p class="secsuite-actions__note">{{ c.matrixNote ?? 'A marked capability is a review prompt, not a verdict. Confirm each group\'s access matches its purpose.' }}</p>
+		{% endif %}
+	</section>
+
+	<div class="secsuite-callout" data-token="info">{{ i.icon('discipline-audit') }}<div>
+		<b>{{ c.auditOnlyTitle ?? 'Audit only' }}</b>
+		{{ c.auditOnlyBody ?? 'This screen does not change accounts, groups or Contao authentication. Enable 2FA, adjust permissions or disable accounts in Contao\'s own user administration.' }}
+	</div></div>
+	{% endif %}
+{% endblock %}

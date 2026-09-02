@@ -1,0 +1,45 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — persistent top tab navigation.
+ #
+ # One partial, rendered on every suite screen. Real navigation links (not
+ # divs): native keyboard order and activation apply. The active tab carries
+ # aria-current="page" and a non-colour indicator (weight + underline + icon).
+ #
+ # In the Free edition every tab other than the Dashboard is marked locked: it
+ # keeps its label and link but gains a lock glyph and an accessible hint, and
+ # following it opens the "Pro required" screen (the module enforces this
+ # server-side).
+ #
+ # Context: tabs (list<{key, icon, label, active, locked}>), labels
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+<nav class="secsuite-tabs" aria-label="{{ labels.nav.label ?? 'Security Suite' }}">
+	<div class="secsuite-tabs__scroll">
+		<ul class="secsuite-tabs__list">
+			{% for tab in tabs %}
+				{% set locked = tab.locked|default(false) %}
+				<li class="secsuite-tabs__li">
+					<a class="secsuite-tabs__item{{ tab.active ? ' is-active' }}{{ locked ? ' is-locked' }}"
+						href="{{ path('contao_backend', {do: tab.key}) }}"
+						{{- tab.active ? ' aria-current="page"' }}
+						{%- if locked %} title="{{ labels.licence.tabLocked ?? 'Requires Contao Security Suite Pro' }}"{% endif %}>
+						{{ i.icon(tab.icon, 'secsuite-tabs__icon') }}
+						<span class="secsuite-tabs__label">{{ tab.label }}</span>
+						{%- if locked %}
+							{{ i.icon('lock', 'secsuite-tabs__lock') }}
+							<span class="secsuite-vh"> — {{ labels.licence.tabLocked ?? 'requires Contao Security Suite Pro' }}</span>
+						{%- endif %}
+					</a>
+				</li>
+			{% endfor %}
+		</ul>
+	</div>
+</nav>

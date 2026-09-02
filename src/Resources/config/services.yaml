@@ -1,0 +1,346 @@
+# Contao Security Suite
+# Package: vtinnovations/contao-security-suite
+# Copyright: V&T Innovations Team
+# Licence: proprietary
+# Website: https://www.v-t.one
+
+parameters:
+    contao_security_suite.event_retention_days: 90
+
+    # Login-intelligence detection thresholds. As of the Settings stage these are
+    # configurable per-installation through the Settings module (SettingSchema);
+    # DetectionThresholds is built by SecuritySuiteSettings. These parameters are
+    # kept as the documented coded defaults.
+    contao_security_suite.login.window_days: 3
+    contao_security_suite.login.min_attempts_per_username: 10
+    contao_security_suite.login.min_attempts_per_ip: 15
+    contao_security_suite.login.distributed_ip_threshold: 3
+    contao_security_suite.login.min_usernames_for_spraying: 5
+    contao_security_suite.login.success_after_failures_threshold: 10
+    contao_security_suite.login.success_correlation_hours: 24
+
+services:
+    _instanceof:
+        Vtinnovations\ContaoSecuritySuite\Check\SecurityCheck:
+            tags: ['contao_security_suite.check']
+        Vtinnovations\ContaoSecuritySuite\Remediation\RemediationHandler:
+            tags: ['contao_security_suite.remediation_handler']
+
+    _defaults:
+        autowire: true
+        autoconfigure: true
+        public: false
+        # Every constructor $logger argument gets the suite's own Monolog
+        # channel (or null when Monolog is unavailable).
+        bind:
+            $logger: '@?monolog.logger.contao_security_suite'
+            $connection: '@database_connection'
+            $projectDir: '%kernel.project_dir%'
+            $httpClient: '@?http_client'
+
+    Vtinnovations\ContaoSecuritySuite\:
+        resource: '../../*'
+        # Value objects, enums, records and result structs are not services.
+        exclude:
+            - '../../{DependencyInjection,ContaoManager,Model,Enum,Navigation,Backend,VtinnovationsContaoSecuritySuiteBundle.php}'
+            - '../../{Resources,Dashboard/DashboardView.php,Dashboard/DashboardDataProviderInterface.php,Clock/Clock.php}'
+            - '../../{Dashboard/AuditSection.php,Dashboard/LoginSection.php,Dashboard/ControlSection.php}'
+            - '../../{Check/CheckResult.php,Check/CheckCategory.php,Check/SecurityCheck.php}'
+            - '../../{Scan/ScoreBreakdown.php,Scan/ScanSummary.php}'
+            - '../../{Persistence/EventRecord.php,Persistence/ScanRecord.php,Persistence/FindingRecord.php,Persistence/FindingInput.php,Persistence/FindingSyncResult.php}'
+            - '../../{Persistence/FindingCriteria.php,Persistence/EventCriteria.php,Persistence/ResultPage.php,Persistence/FindingStats.php,Persistence/FindingHistoryRecord.php}'
+            - '../../{LoginIntelligence/LoginThreat.php,Security/BackendUserInfo.php,Security/BackendUserSnapshot.php,Security/BackendUserProfile.php,Site/RootPage.php}'
+            - '../../Issues/{FindingListView.php,FindingDetailView.php,FindingActionException.php}'
+            - '../../Events/{EventFeedView.php,EventDetailView.php}'
+            - '../../LoginSecurity/{LoginSecurityView.php,LoginTrend.php,SuspiciousSuccess.php,RecentSuccess.php,TargetedAccount.php,SourceAddress.php,LoginAccountConcern.php,LoginProtectionStatus.php,DeviceSummary.php}'
+            - '../../{Persistence/CspConfigRecord.php,Persistence/CspBackupRecord.php,Persistence/SnapshotRecord.php}'
+            - '../../Csp/{CspVocabulary.php,CspDirectiveSet.php,CspPreset.php,CspPresetOption.php,CspPresetCategory.php,CspBuildRequest.php,CspBuildResult.php,CspRuleParseResult.php,CspValidationIssue.php,CspException.php,CspActionResult.php,CspScreenView.php,SiteRoot.php}'
+            - '../../Headers/{HeaderDefinition.php,HeaderCatalog.php,AppHeaderPolicy.php,HeaderConfigRecord.php,HeaderPreset.php,HeaderConflict.php,ObservedHeaders.php,HeaderRow.php,HeaderScreenView.php,HeaderActionResult.php}'
+            - '../../Users/{BackendAccount.php,BackendGroup.php,GroupPermission.php,PermissionMatrix.php,AccountConcern.php,UserAccessView.php,UserListCriteria.php}'
+            - '../../Files/{ScannedFile.php,FileScanResult.php,FileFinding.php,FileChange.php,FileBaselineEntry.php,SensitiveFilePattern.php,FileSecurityView.php}'
+            - '../../Extensions/{PackageRecord.php,Advisory.php,AuditReport.php,IntegrityReport.php,ExtensionSecurityView.php}'
+            - '../../Settings/{SettingType.php,SettingDefinition.php,SettingsUpdateResult.php,SettingsView.php}'
+            - '../../System/{SystemFact.php,SystemReport.php}'
+            - '../../Reports/{ReportType.php,ReportPeriod.php,ReportRequest.php,ReportSection.php,ReportView.php,ReportsView.php}'
+            - '../../Remediation/{RemediationApplication.php,RemediationEligibility.php,RemediationPreview.php,RemediationOutcome.php,RemediationFindingView.php,RemediationPlan.php,RemediationPlanItem.php,RemediationBulkResult.php,RemediationBusyException.php,RemediationCounts.php}'
+            # V&T.ONE licensing: value objects, the product-identity holder and the thrown exception.
+            - '../../Edition/{EditionProfile.php,EditionState.php,EntitlementDeniedException.php}'
+
+    # Shared time source. Tests pin the moment through this port.
+    Vtinnovations\ContaoSecuritySuite\Clock\Clock:
+        alias: Vtinnovations\ContaoSecuritySuite\Clock\SystemClock
+
+    # Retention window and the login-intelligence thresholds are now derived from
+    # the Settings store, so a change on the Settings screen genuinely changes
+    # how the purge command and the login analyzer behave. The container
+    # parameters remain the coded fallback used before the settings table exists.
+    Vtinnovations\ContaoSecuritySuite\Persistence\RetentionPolicy:
+        factory: ['@Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings', 'retentionPolicy']
+
+    Vtinnovations\ContaoSecuritySuite\Security\BackendUserStats:
+        arguments:
+            $enforceBackendTwoFactor: '%contao.security.two_factor.enforce_backend%'
+
+    Vtinnovations\ContaoSecuritySuite\Site\HstsState:
+        arguments:
+            $transportSecurityListener: '@?contao.listener.transport_security_header'
+
+    Vtinnovations\ContaoSecuritySuite\Check\CheckRegistry:
+        arguments:
+            $checks: !tagged_iterator contao_security_suite.check
+
+    # ---- One-click remediation ---------------------------------------------
+
+    Vtinnovations\ContaoSecuritySuite\Remediation\RemediationRegistry:
+        arguments:
+            $handlers: !tagged_iterator contao_security_suite.remediation_handler
+
+    # Public: the Issues / section backend modules resolve these from the
+    # container (Contao instantiates BE_MOD callbacks directly, not through DI).
+    Vtinnovations\ContaoSecuritySuite\Remediation\RemediationCoordinator:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Remediation\RemediationInsight:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\RemediationController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Security\BackendUserDirectory: ~
+
+    Vtinnovations\ContaoSecuritySuite\LoginIntelligence\DetectionThresholds:
+        factory: ['@Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings', 'detectionThresholds']
+
+    Vtinnovations\ContaoSecuritySuite\Settings\SettingSchema:
+        arguments:
+            $eventRetentionDefault: '%contao_security_suite.event_retention_days%'
+
+    # Central typed settings service. Public because the Reports / Settings
+    # backend module callbacks resolve it from the container.
+    Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Settings\SettingsOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\System\SystemInspector:
+        public: true
+        arguments:
+            $environment: '%kernel.environment%'
+            $debug: '%kernel.debug%'
+
+    Vtinnovations\ContaoSecuritySuite\System\SystemOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Reports\ReportsOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\SettingsController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\ReportExportController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+            $twig: '@twig'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Check\Checks\AppEnvironmentCheck:
+        arguments:
+            $environment: '%kernel.environment%'
+            $debug: '%kernel.debug%'
+
+    Vtinnovations\ContaoSecuritySuite\Check\Checks\RequestTokenCheck:
+        arguments:
+            $tokenManager: '@?contao.csrf.token_manager'
+            $tokenName: '%contao.csrf_token_name%'
+
+    Vtinnovations\ContaoSecuritySuite\Scan\ScanRunner:
+        public: true
+
+    # The Stage 2 dashboard source: real data. Public because the backend
+    # module resolves it from the container.
+    Vtinnovations\ContaoSecuritySuite\Dashboard\DashboardDataProviderInterface:
+        alias: Vtinnovations\ContaoSecuritySuite\Dashboard\SecurityDashboardDataProvider
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Dashboard\DashboardPresenter:
+        public: true
+
+    # Read services the Issues / Events / Login Security backend modules resolve
+    # from the container (Contao instantiates BE_MOD callbacks directly, not
+    # through DI, so these must be public).
+    Vtinnovations\ContaoSecuritySuite\Issues\FindingListService:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Events\EventFeedService:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\LoginSecurity\LoginSecurityOverview:
+        public: true
+
+    # CSP module: read side is public (the BE_MOD callback resolves it); the
+    # policy validator uses Contao's own CSP parser so a policy that validates
+    # here is guaranteed storable in tl_page.csp.
+    Vtinnovations\ContaoSecuritySuite\Csp\CspOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Csp\CspPolicyValidator:
+        arguments:
+            $cspParser: '@?contao.csp.parser'
+
+    Vtinnovations\ContaoSecuritySuite\Csp\CspApplicator:
+        arguments:
+            $cacheTagManager: '@?Contao\CoreBundle\Cache\CacheTagManager'
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\CspController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    # ---- HTTP Headers / Users & Access / Files / Extensions modules -----------
+
+    # Read services the four new backend modules resolve from the container.
+    Vtinnovations\ContaoSecuritySuite\Headers\HeaderOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Users\UserAccessOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Files\FileSecurityOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Extensions\ExtensionSecurityOverview:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Headers\HeaderApplicator:
+        arguments:
+            $cacheTagManager: '@?Contao\CoreBundle\Cache\CacheTagManager'
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\HeaderController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\FileBaselineController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    # Sensitive-file remediation: the safe move/delete of an exposed file. Public
+    # so the Files backend module can ask it which findings it can act on.
+    Vtinnovations\ContaoSecuritySuite\Files\FileRemediationService:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\FileActionController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    # Application-level security-header injection. Runs late so it can see (and
+    # never overwrite) headers already set by Contao, the web server or a proxy.
+    Vtinnovations\ContaoSecuritySuite\EventListener\SecurityHeaderResponseListener:
+        arguments:
+            $scopeMatcher: '@contao.routing.scope_matcher'
+        tags:
+            - { name: kernel.event_listener, event: kernel.response, priority: -200 }
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\ScanController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\FindingActionController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\EventExportController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Command\ScanCommand:
+        arguments:
+            $framework: '@contao.framework'
+        tags: ['console.command']
+
+    Vtinnovations\ContaoSecuritySuite\Command\PurgeEventsCommand:
+        arguments:
+            $framework: '@contao.framework'
+        tags: ['console.command']
+
+    Vtinnovations\ContaoSecuritySuite\EventListener\BackendAssetsListener:
+        arguments:
+            $scopeMatcher: '@contao.routing.scope_matcher'
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, priority: -10 }
+
+    # ---- V&T.ONE Free/Pro licensing --------------------------------------------
+    #
+    # The signed-record apparatus, distributed across the suite's existing seams
+    # (Edition / Security / Site / Persistence / EventListener / Controller). The
+    # verification key ring is assembled in the bundle extension and passed in as
+    # a parameter; a build with an empty or non-reassembling ring fails there.
+
+    Vtinnovations\ContaoSecuritySuite\Security\ReleaseAnchors:
+        arguments:
+            $anchors: '%contao_security_suite.release_anchors%'
+
+    # Outbound activation / administrator refresh. The HTTP client is optional so
+    # a runtime without one degrades to "vendor unavailable" (state preserved).
+    Vtinnovations\ContaoSecuritySuite\Edition\VendorExchange:
+        arguments:
+            $client: '@?http_client'
+
+    # Public: the Contao Settings DCA callbacks and the backend module classes
+    # resolve these straight from the container (Contao instantiates both DCA
+    # callbacks and BE_MOD callbacks directly, not through DI).
+    Vtinnovations\ContaoSecuritySuite\Edition\EditionResolver:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Edition\EditionRegistrar:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Edition\UsageSignal:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Edition\SessionEntryNotice:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Persistence\EditionRecordStore:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Persistence\EditionNotes:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Site\HostInventory:
+        public: true
+
+    # Contao → Settings section: rendering and its three actions.
+    Vtinnovations\ContaoSecuritySuite\EventListener\LicencePanelListener:
+        arguments:
+            $csrfTokenManager: '@contao.csrf.token_manager'
+            $csrfTokenName: '%contao.csrf_token_name%'
+
+    # The server-initiated licence delivery endpoint. Authenticated by request
+    # signature, never by session, so it is reachable anonymously.
+    Vtinnovations\ContaoSecuritySuite\Controller\RecordDeliveryController:
+        public: true
+        tags: ['controller.service_arguments']

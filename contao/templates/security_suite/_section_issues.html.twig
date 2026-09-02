@@ -1,0 +1,82 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — the compact open-issue summary + "Fix all issues"
+ # affordance shown at the top of a section that owns findings (#6, #22).
+ #
+ # No large empty card: when a section has no open issues it shows one quiet
+ # "No open issues" line. When it has fixable ones it shows the counts and a
+ # single "Fix all issues" action that opens the shared confirmation dialog and
+ # POSTs to the section-scoped bulk remediation endpoint. Without JavaScript the
+ # button links to the server-rendered remediation plan for the section's issue
+ # category instead.
+ #
+ # Context:
+ #   counts       Remediation\RemediationCounts   (RemediationInsight::forSection)
+ #   plan         Remediation\RemediationPlan     (RemediationCoordinator::buildSectionPlan) | null
+ #   sectionKey   string                          the SecuritySuiteModule value
+ #   planCategory string                          a finding category to scope the no-JS plan link
+ #   labels       MSC.securitySuite
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% set rl = labels.remediation %}
+{% set sl = rl.section %}
+
+{% if counts is defined and counts.open > 0 %}
+	{% set fixTitles = [] %}
+	{% if plan %}
+		{% for item in plan.safe %}{% set fixTitles = fixTitles|merge([item.finding.title]) %}{% endfor %}
+		{% for item in plan.confirm %}{% set fixTitles = fixTitles|merge([item.finding.title]) %}{% endfor %}
+	{% endif %}
+	{% set manualTitles = [] %}
+	{% if plan %}{% for item in plan.manual %}{% set manualTitles = manualTitles|merge([item.finding.title]) %}{% endfor %}{% endif %}
+
+	{% set payload = {
+		url: path('contao_security_suite_remediation_bulk', {scope: 'section'}),
+		token: contao.request_token,
+		scope: 'section',
+		section: sectionKey,
+		title: sl.confirmTitle,
+		intro: sl.confirmIntro|format(counts.autoFixable),
+		fixHead: rl.dialog.willFix,
+		manualHead: rl.dialog.needsPerson,
+		fix: fixTitles|slice(0, 8),
+		manual: manualTitles|slice(0, 8),
+		confirmLabel: rl.dialog.fixCount|format(counts.autoFixable),
+		warning: (plan and plan.confirm is not empty) ? rl.dialog.configWarning : ''
+	} %}
+
+	<div class="secsuite-sectionissues" data-token="{{ counts.autoFixable > 0 ? 'warning' : 'neutral' }}">
+		<div class="secsuite-sectionissues__facts">
+			<b>{{ sl.openCount|format(counts.open) }}</b>
+			<span>
+				{%- if counts.autoFixable > 0 -%}
+					{{ sl.fixableCount|format(counts.autoFixable) }}
+				{%- else -%}
+					{{ sl.noneFixable }}
+				{%- endif -%}
+				{%- if counts.manual > 0 %} · {{ sl.manualCount|format(counts.manual) }}{% endif -%}
+			</span>
+		</div>
+		<span class="secsuite-sectionissues__spacer"></span>
+		{% if counts.autoFixable > 0 %}
+			<a class="secsuite-btn secsuite-btn--sm secsuite-btn--primary"
+				href="{{ path('contao_backend', {do: 'security_suite_issues', remediate: 'plan', category: planCategory}) }}"
+				data-secsuite-fixall="{{ payload|json_encode }}">
+				{{ i.icon('discipline-protect') }} {{ rl.fixAllIssues }} ({{ counts.autoFixable }})
+			</a>
+		{% endif %}
+		<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: 'security_suite_issues', category: planCategory, status: 'open'}) }}">
+			{{ i.icon('module-issues') }} {{ sl.viewIssues }}
+		</a>
+	</div>
+{% elseif counts is defined %}
+	<p class="secsuite-issue__explain secsuite-sectionissues--clear">
+		{{ i.icon('severity-healthy') }} {{ sl.noOpen }}
+	</p>
+{% endif %}

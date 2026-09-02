@@ -1,0 +1,71 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — generated CSP preview + policy checks.
+ #
+ # Context: build (Csp\CspBuildResult), labels (MSC.securitySuite)
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set pv = labels.cspPage.preview %}
+{% set is = labels.cspPage.issues %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-csp-preview-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-csp-preview-h">{{ pv.title }}</h3>
+		<span class="secsuite-card__hint">{{ pv.hint }}</span>
+	</div>
+
+	{% if build.merged.isEmpty %}
+		<p class="secsuite-muted">{{ pv.empty }}</p>
+	{% else %}
+		<div class="secsuite-cspreview">
+			{% set layers = [
+				{'key': 'layerBaseline', 'token': 'positive', 'set': build.baseline},
+				{'key': 'layerPresets', 'token': 'info', 'set': build.fromPresets},
+				{'key': 'layerCustom', 'token': 'warning', 'set': build.fromCustom}
+			] %}
+			{% for layer in layers|filter(l => not l.set.isEmpty) %}
+				<div class="secsuite-cspreview__layer">
+					<span class="secsuite-cspreview__tag" data-token="{{ layer.token }}">{{ pv[layer.key] }}</span>
+					<pre class="secsuite-cspcode">{% for line in layer.set.lines %}{{ line }}
+{% endfor %}</pre>
+				</div>
+			{% endfor %}
+
+			<div class="secsuite-cspreview__layer secsuite-cspreview__layer--final">
+				<span class="secsuite-cspreview__tag" data-token="critical">{{ pv.layerMerged }}</span>
+				<pre class="secsuite-cspcode secsuite-cspcode--final">{% for line in build.merged.lines %}{{ line }}
+{% endfor %}</pre>
+			</div>
+		</div>
+	{% endif %}
+
+	{% if build.blockingIssues is not empty %}
+		<div class="secsuite-callout" data-token="critical">
+			{{ i.icon('severity-critical') }}
+			<div>
+				<b>{{ is.blocking }}</b>
+				<ul class="secsuite-issuelist">
+					{% for issue in build.blockingIssues %}<li>{% include "@Contao/security_suite/_csp_issue.html.twig" with {issue: issue, is: is} only %}</li>{% endfor %}
+				</ul>
+			</div>
+		</div>
+	{% endif %}
+	{% if build.warnings is not empty %}
+		<div class="secsuite-callout" data-token="warning">
+			{{ i.icon('severity-warning') }}
+			<div>
+				<b>{{ is.warning }}</b>
+				<ul class="secsuite-issuelist">
+					{% for issue in build.warnings %}<li>{% include "@Contao/security_suite/_csp_issue.html.twig" with {issue: issue, is: is} only %}</li>{% endfor %}
+				</ul>
+			</div>
+		</div>
+	{% endif %}
+</section>

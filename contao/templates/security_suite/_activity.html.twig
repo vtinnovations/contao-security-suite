@@ -1,0 +1,61 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set ranges = {'24h': labels.activity.range24h ?? '24 hours', '7d': labels.activity.range7d ?? '7 days', '30d': labels.activity.range30d ?? '30 days'} %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-activity-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-activity-h">{{ labels.activity.title ?? 'Security activity' }}</h3>
+		<div class="secsuite-range" data-secsuite-range role="group" aria-label="{{ labels.activity.period ?? 'Period' }}">
+			{% for key, label in ranges %}
+				<button type="button" data-range="{{ key }}" aria-pressed="{{ key == selectedRange ? 'true' : 'false' }}">{{ label }}</button>
+			{% endfor %}
+		</div>
+	</div>
+
+	{% for key, chart in charts.activity %}
+		<figure data-secsuite-activity-panel="{{ key }}" {{ key != selectedRange ? 'hidden' }} style="margin:0">
+			<figcaption class="secsuite-vh">
+				{{ labels.activity.title ?? 'Security activity' }} — {{ ranges[key] }}.
+				{% for s in chart.series %}{{ labels.activity.series[s.id] ?? s.id }}: {{ s.total }}. {% endfor %}
+			</figcaption>
+			<div class="secsuite-chart">
+				<svg viewBox="0 -14 {{ chart.width }} {{ chart.height + 20 }}" role="img"
+					aria-label="{{ labels.activity.title ?? 'Security activity' }} — {{ ranges[key] }}">
+					<g class="secsuite-chart__grid">
+						{% for line in chart.gridlines %}
+							<line x1="0" y1="{{ line.y }}" x2="{{ chart.width }}" y2="{{ line.y }}"/>
+							<text class="secsuite-chart__gridlabel" x="0" y="{{ line.y - 4 }}">{{ line.value }}</text>
+						{% endfor %}
+					</g>
+					{% for s in chart.series %}
+						<g class="secsuite-series-line" data-series="{{ s.id }}" data-token="{{ s.token }}">
+							<path class="secsuite-chart__area" d="{{ s.area }}"/>
+							<polyline class="secsuite-chart__line" points="{{ s.points }}"/>
+						</g>
+					{% endfor %}
+				</svg>
+			</div>
+		</figure>
+	{% endfor %}
+
+	<div class="secsuite-legend" data-secsuite-legend>
+		{% set legendChart = charts.activity[selectedRange] ?? (charts.activity|first) %}
+		{% for s in legendChart.series %}
+			<button type="button" class="secsuite-legend__item" data-series="{{ s.id }}" data-token="{{ s.token }}" aria-pressed="true">
+				<span class="secsuite-legend__swatch"></span>
+				{{ labels.activity.series[s.id] ?? s.id }}
+			</button>
+		{% endfor %}
+	</div>
+
+	<p class="secsuite-card__hint">{{ labels.activity.note ?? 'Failed backend logins from recorded events. Suspicious-request, CSP-violation and blocked-attempt series are added as those monitors are built.' }}</p>
+</section>

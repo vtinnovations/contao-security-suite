@@ -1,0 +1,63 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set li = data.loginIntelligence %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-login-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-login-h">{{ labels.login.title ?? 'Suspicious login activity' }}</h3>
+		{% if li %}{{ ui.disciplineChip(li.discipline, labels) }}{% endif %}
+	</div>
+
+	{% if li is null %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {
+			emptyIcon: 'severity-healthy',
+			emptyTone: 'positive',
+			emptyTitle: labels.login.quietTitle ?? 'No suspicious login clusters detected',
+			emptyBody: labels.login.quietBody ?? 'No brute-force, credential-stuffing or password-spraying pattern was found in the recorded backend login attempts of the last 3 days.'
+		} only %}
+		<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_login'}) }}">{{ labels.login.viewEvents ?? 'View login events' }} {{ i.icon('arrow-right') }}</a>
+	{% else %}
+		<div style="display:flex; flex-wrap:wrap; gap:16px 24px; align-items:flex-end">
+			<div>
+				<div style="font-size:30px; font-weight:700; line-height:1" data-token="{{ li.severity.token }}">
+					<span style="color:var(--tok)">{{ li.failedAttempts }}</span>
+				</div>
+				<div class="secsuite-card__hint">{{ labels.login.failedBackend ?? 'failed backend login attempts' }}</div>
+			</div>
+			{{ ui.sparkline(charts.loginSparkline, li.severity.token) }}
+		</div>
+
+		<dl class="secsuite-finding__meta" style="margin:0; display:grid; grid-template-columns:auto 1fr; gap:4px 12px">
+			<dt>{{ labels.login.target ?? 'Target' }}</dt><dd class="secsuite-mono" style="margin:0"><b>{{ li.username }}</b></dd>
+			<dt>{{ labels.login.period ?? 'Period' }}</dt><dd style="margin:0">{{ li.periodLabel }}</dd>
+			<dt>{{ labels.login.sources ?? 'Source addresses' }}</dt><dd style="margin:0">{{ li.distinctIps }}</dd>
+		</dl>
+
+		<div class="secsuite-callout" data-token="{{ li.severity.token }}">
+			{{ i.icon(li.severity.icon) }}
+			<div><b>{{ labels.login.assessment ?? 'Assessment' }}</b>{{ li.assessment }}</div>
+		</div>
+
+		<div>
+			<p class="secsuite-section-label">{{ labels.login.futureActions ?? 'Response actions (later stage)' }}</p>
+			<div class="secsuite-actions">
+				{% for action in li.suggestedActions %}
+					<button type="button" class="secsuite-btn" aria-disabled="true" disabled>{{ labels.login.actions[action] ?? action }}</button>
+				{% endfor %}
+			</div>
+			<p class="secsuite-actions__note">{{ labels.login.actionsNote ?? 'These controls are shown for context only. This stage monitors and audits — it does not block, disable or enforce anything.' }}</p>
+		</div>
+
+		<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_login'}) }}">{{ labels.login.viewEvents ?? 'View login events' }} {{ i.icon('arrow-right') }}</a>
+	{% endif %}
+</section>

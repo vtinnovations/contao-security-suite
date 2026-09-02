@@ -1,0 +1,51 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — the post-"Fix all" result summary (#12).
+ #
+ # Rendered once, from a one-shot session flash set by RemediationController::bulk,
+ # at the top of the screen the run redirected back to. It states plainly how many
+ # problems were fixed, how many could not be, and how many still need a person
+ # (two-factor enrolment being the usual one).
+ #
+ # Context:
+ #   result  {fixed:int, failed:int, manual:int, section:?string}
+ #   labels  MSC.securitySuite
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% set rl = labels.remediation.result %}
+{% set clean = result.failed == 0 %}
+
+<div class="secsuite-remediation-result" data-token="{{ clean ? 'positive' : 'warning' }}" role="status">
+	<span class="secsuite-remediation-result__icon" aria-hidden="true">
+		{{ i.icon(clean ? 'severity-success' : 'severity-warning') }}
+	</span>
+	<div class="secsuite-remediation-result__body">
+		<b>{{ result.fixed > 0 and result.failed == 0 and result.manual == 0 and result.review|default(0) == 0 ? rl.headingAllFixed : rl.heading }}</b>
+		<ul class="secsuite-remediation-result__counts">
+			<li data-token="positive">{{ i.icon('severity-success') }} {{ rl.fixed|format(result.fixed) }}</li>
+			{% if result.failed > 0 %}
+				<li data-token="warning">{{ i.icon('severity-warning') }} {{ rl.failed|format(result.failed) }}</li>
+			{% endif %}
+			{% if result.review|default(0) > 0 %}
+				<li data-token="warning">{{ i.icon('discipline-audit') }} {{ rl.review|format(result.review) }}</li>
+			{% endif %}
+			{% if result.manual > 0 %}
+				<li data-token="neutral">{{ i.icon('module-events') }} {{ rl.manual|format(result.manual) }}</li>
+			{% endif %}
+		</ul>
+		{% if result.manual > 0 and result.failed == 0 %}
+			<p class="secsuite-issue__explain">{{ rl.onlyManualRemains }}</p>
+		{% endif %}
+		{% if result.failed > 0 or result.manual > 0 %}
+			<p><a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_issues', status: 'open'}) }}">
+				{{ rl.viewRemaining }} {{ i.icon('arrow-right') }}
+			</a></p>
+		{% endif %}
+	</div>
+</div>

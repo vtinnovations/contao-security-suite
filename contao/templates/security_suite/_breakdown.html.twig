@@ -1,0 +1,45 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-breakdown-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-breakdown-h">{{ labels.breakdown.title ?? 'Security score breakdown' }}</h3>
+		<span class="secsuite-card__hint">{{ labels.breakdown.hint ?? 'Weighted security domains' }}</span>
+	</div>
+
+	<div class="secsuite-bars">
+		{% for c in data.score.categories %}
+			{% set rating = c.rating() %}
+			{% set token = rating ? rating.token : 'neutral' %}
+			{% set tag = c.targetModule ? 'a' : 'div' %}
+			<{{ tag }} class="secsuite-bar" data-token="{{ token }}"
+				{% if c.targetModule %}href="{{ path('contao_backend', {do: c.targetModule}) }}"{% endif %}>
+				<span class="secsuite-bar__label">{{ labels.breakdown.categories[c.labelKey] ?? c.labelKey }}</span>
+				{% if not c.monitored %}
+					<span class="secsuite-bar__track"><span class="secsuite-bar__fill" style="width:0"></span></span>
+					<span class="secsuite-bar__value secsuite-muted">{{ labels.breakdown.notMonitored ?? '—' }}</span>
+				{% elseif c.score is null %}
+					<span class="secsuite-bar__track"><span class="secsuite-bar__fill" style="width:0"></span></span>
+					<span class="secsuite-bar__value secsuite-muted">{{ labels.breakdown.informational ?? 'info' }}</span>
+				{% else %}
+					<span class="secsuite-bar__track"><span class="secsuite-bar__fill" style="width: {{ c.score }}%"></span></span>
+					<span class="secsuite-bar__value">
+						{{ c.score }}
+						{%- if c.delta() is not null and c.delta() != 0 %} <span class="secsuite-delta secsuite-delta--{{ c.delta() > 0 ? 'up' : 'down' }}">{{ c.delta() > 0 ? '+' }}{{ c.delta() }}</span>{% endif -%}
+					</span>
+				{% endif %}
+			</{{ tag }}>
+		{% endfor %}
+	</div>
+
+	<p class="secsuite-card__hint">{{ labels.breakdown.note ?? 'Domains marked "—" have no security check yet. They are added in later stages.' }}</p>
+</section>

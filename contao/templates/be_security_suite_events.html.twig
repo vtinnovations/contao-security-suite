@@ -1,0 +1,113 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Events monitor.
+ #
+ # Server-side filtered / searched / paginated feed over the persisted event
+ # store. CSV export is a token-checked POST (EventExportController) of exactly
+ # the current filter set.
+ #
+ # Context: view (Events\EventFeedView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_forms.html.twig" as form %}
+
+{% set p = labels.eventsPage %}
+{% set c = view.criteria %}
+{% set base = c.toQuery %}
+
+{% set familyLabels = {} %}
+{% for fam in view.families %}
+	{% set familyLabels = familyLabels|merge({(fam): (p.family[fam] ?? fam)}) %}
+{% endfor %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		{% if view.monitoringSince %}<span>{{ i.icon('clock') }} {{ labels.dashboard.monitoringSince }} {{ view.monitoringSince|date('d.m.Y') }}</span>{% endif %}
+		<span>{{ view.page.total }} {{ labels.events.title|lower }}</span>
+	</div>
+{% endblock %}
+
+{% block page_actions %}
+	<div class="secsuite-pagehead__actions">
+		<form method="post" action="{{ path('contao_security_suite_events_export') }}">
+			<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+			{% for k, v in base %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+			<button type="submit" class="secsuite-btn"{{ view.hasAnyEvents ? '' : ' disabled aria-disabled="true"' }}>{{ i.icon('action-report') }} {{ p.export }}</button>
+		</form>
+		<span class="secsuite-actions__note">{{ p.exportNote }}</span>
+	</div>
+{% endblock %}
+
+{% block body %}
+	<form class="secsuite-filters" method="get" action="{{ path('contao_backend') }}">
+		<input type="hidden" name="do" value="{{ moduleKey }}">
+		<div class="secsuite-filters__row">
+			{{ form.select('range', labels.filters.range, labels.filters.ranges, c.range) }}
+			{% if familyLabels is not empty %}
+				{{ form.select('family', labels.filters.eventType, familyLabels, c.family, labels.filters.all) }}
+			{% endif %}
+			{{ form.select('severity', labels.filters.severity, labels.filters.severities, c.severity, labels.filters.all) }}
+			{{ form.select('outcome', labels.filters.outcome, labels.filters.outcomes, c.outcome, labels.filters.all) }}
+			{{ form.select('sort', labels.filters.sort, labels.filters.eventSort, c.sort) }}
+			{{ form.text('username', labels.filters.username, c.username) }}
+			{{ form.text('ip', labels.filters.ip, c.ip) }}
+			{{ form.text('search', labels.filters.search, c.search, labels.filters.searchEventsPlaceholder) }}
+		</div>
+		{% if c.range == 'custom' %}
+			<div class="secsuite-filters__row">
+				{{ form.date('from', labels.filters.from, c.from ? c.from|date('Y-m-d') : '') }}
+				{{ form.date('to', labels.filters.to, c.to ? c.to|date('Y-m-d') : '') }}
+			</div>
+		{% endif %}
+		<div class="secsuite-filters__actions">
+			<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary">{{ labels.filters.apply }}</button>
+			<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: moduleKey}) }}">{{ labels.filters.reset }}</a>
+		</div>
+	</form>
+
+	{% if view.detail %}
+		<section class="secsuite-card" id="event-{{ view.detail.event.id }}">
+			<div class="secsuite-card__head">
+				<h3 class="secsuite-card__title">{{ p.detail.title }}</h3>
+				<a class="secsuite-card__link" href="{{ path('contao_backend', base|merge({do: moduleKey})) }}">{{ p.detail.close }}</a>
+			</div>
+			{% include "@Contao/security_suite/_event_row.html.twig" with {
+				e: view.detail.event, detail: view.detail, labels: labels, moduleKey: moduleKey, baseParams: base, open: true
+			} only %}
+		</section>
+	{% endif %}
+
+	<section class="secsuite-card secsuite-card--flush">
+		<div class="secsuite-card__body">
+		{% if view.page.isEmpty %}
+			{% if view.hasAnyEvents %}
+				{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'module-events', emptyTone: 'info', emptyTitle: p.emptyFiltered, emptyBody: null} only %}
+				<p style="text-align:center"><a class="secsuite-card__link" href="{{ path('contao_backend', {do: moduleKey}) }}">{{ p.clearFilters }}</a></p>
+			{% else %}
+				{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'module-events', emptyTone: 'info', emptyTitle: p.emptyTitle, emptyBody: p.emptyBody} only %}
+			{% endif %}
+		{% else %}
+			<div class="secsuite-eventfeed">
+				{% set detailId = view.detail ? view.detail.event.id : null %}
+				{% for e in view.page.items|filter(e => e.id != detailId) %}
+					{% include "@Contao/security_suite/_event_row.html.twig" with {
+						e: e, detail: null, labels: labels, moduleKey: moduleKey, baseParams: base, open: false
+					} only %}
+				{% endfor %}
+			</div>
+			<div class="secsuite-card__foot">
+				<span class="secsuite-card__hint">{{ p.showing|format(view.page.firstIndex, view.page.lastIndex, view.page.total) }}</span>
+				{% include "@Contao/security_suite/_pagination.html.twig" with {page: view.page, moduleKey: moduleKey, baseParams: base, labels: labels} only %}
+			</div>
+		{% endif %}
+		</div>
+	</section>
+{% endblock %}

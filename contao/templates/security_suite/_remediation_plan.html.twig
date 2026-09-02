@@ -1,0 +1,95 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — the "Fix all" remediation summary (#9, #10).
+ #
+ # Shown before any bulk remediation runs. Safe fixes are selected by default;
+ # compatibility-sensitive fixes are listed but NOT selected until the
+ # administrator ticks them; manual items are shown for context and are never
+ # executed automatically. Submitting POSTs to the token-checked, permission-
+ # guarded RemediationController::bulk.
+ #
+ # Context: plan (Remediation\RemediationPlan), labels, moduleKey, baseParams
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% set rl = labels.remediation %}
+
+<section class="secsuite-card" id="remediation-plan" data-token="warning">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title">{{ i.icon('discipline-protect') }} {{ rl.planTitle }}</h3>
+		<a class="secsuite-card__link" href="{{ path('contao_backend', baseParams|merge({do: moduleKey})) }}">{{ rl.planCancel }}</a>
+	</div>
+	<div class="secsuite-card__body">
+		<p class="secsuite-issue__explain">{{ rl.planIntro }}</p>
+
+		<div class="secsuite-statstrip">
+			<span class="secsuite-stat" data-token="positive"><span class="secsuite-stat__value">{{ plan.safe|length }}</span><span class="secsuite-stat__label">{{ rl.planSafeHead }}</span></span>
+			<span class="secsuite-stat" data-token="warning"><span class="secsuite-stat__value">{{ plan.confirm|length }}</span><span class="secsuite-stat__label">{{ rl.planConfirmHead }}</span></span>
+			<span class="secsuite-stat" data-token="neutral"><span class="secsuite-stat__value">{{ plan.manual|length }}</span><span class="secsuite-stat__label">{{ rl.planManualHead }}</span></span>
+		</div>
+
+		{% if not plan.hasAnythingToFix %}
+			<div class="secsuite-callout" data-token="info">{{ i.icon('discipline-audit') }}<div>{{ rl.planNothing }}</div></div>
+		{% else %}
+			<form method="post" data-secsuite-bulk-form
+				action="{{ path('contao_security_suite_remediation_bulk', {scope: (plan.section or plan.category) ? 'section' : 'global'}) }}">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				{% if plan.section %}<input type="hidden" name="section" value="{{ plan.section }}">{% endif %}
+				{% if plan.category %}<input type="hidden" name="category" value="{{ plan.category }}">{% endif %}
+				{% for k, v in baseParams %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+
+				{% if plan.safe is not empty %}
+					<p class="secsuite-section-label">{{ i.icon('severity-success') }} {{ rl.planSafeHead }}</p>
+					<ul class="secsuite-evidence">
+						{% for item in plan.safe %}
+							<li>
+								<label class="secsuite-field secsuite-field--inline">
+									<input type="checkbox" name="findings[]" value="{{ item.finding.id }}" checked>
+									<span><b>{{ item.finding.title }}</b> — {{ item.whatWillChange }}</span>
+								</label>
+							</li>
+						{% endfor %}
+					</ul>
+				{% endif %}
+
+				{% if plan.confirm is not empty %}
+					<p class="secsuite-section-label">{{ i.icon('severity-warning') }} {{ rl.planConfirmHead }}</p>
+					<ul class="secsuite-evidence">
+						{% for item in plan.confirm %}
+							<li>
+								<label class="secsuite-field secsuite-field--inline">
+									<input type="checkbox" name="findings[]" value="{{ item.finding.id }}">
+									<span><b>{{ item.finding.title }}</b> — {{ item.whatWillChange }}</span>
+								</label>
+							</li>
+						{% endfor %}
+					</ul>
+				{% endif %}
+
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn secsuite-btn--primary">{{ i.icon('discipline-protect') }} {{ rl.planApply }}</button>
+					<a class="secsuite-btn" href="{{ path('contao_backend', baseParams|merge({do: moduleKey})) }}">{{ rl.planCancel }}</a>
+				</div>
+				<p class="secsuite-actions__note">{{ rl.preview.auditNote }}</p>
+			</form>
+		{% endif %}
+
+		{% if plan.manual is not empty %}
+			<p class="secsuite-section-label">{{ i.icon('module-events') }} {{ rl.planManualHead }}</p>
+			<ul class="secsuite-evidence">
+				{% for item in plan.manual %}
+					<li>
+						<b>{{ item.finding.title }}</b>
+						<span class="secsuite-badge" data-token="{{ item.class.token }}">{{ rl.class[item.class.value] ?? item.class.value }}</span>
+						{% if item.ineligibleReason %} — {{ item.ineligibleReason }}{% endif %}
+					</li>
+				{% endfor %}
+			</ul>
+		{% endif %}
+	</div>
+</section>

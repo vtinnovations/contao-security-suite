@@ -1,0 +1,27 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — one CSP policy-check message.
+ # Context: issue (Csp\CspValidationIssue), is (labels.cspPage.issues)
+ #}
+{%- set base = is.code[issue.code] ?? issue.code -%}
+{%- if issue.code == 'custom_rule_error' and issue.detail -%}
+	{%- set parts = issue.detail|split(':', 3) -%}
+	{%- set tpl = is.customError[parts[0]] ?? null -%}
+	{{- tpl is not null ? (tpl|format(parts[2]|default(parts[1])|default(''))) : base -}}
+{%- elseif issue.code == 'preset_needs_input' and issue.detail -%}
+	{{- base }} ({{ issue.detail }})
+{%- elseif issue.code == 'invalid_syntax' and issue.detail -%}
+	{{- base }} — {{ issue.detail }}
+{%- elseif issue.code == 'level3_unsupported' -%}
+	{{- (is.code.level3_unsupported ?? 'This directive is not supported by the installed Contao version')|format(issue.directive) -}}
+{%- elseif issue.code in ['inline_style_attr', 'inline_style_attr_fallback'] -%}
+	{{- base -}}
+{%- else -%}
+	{{- issue.directive ? issue.directive ~ ': ' -}}{{- base -}}
+{%- endif -%}

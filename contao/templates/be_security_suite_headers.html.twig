@@ -1,0 +1,242 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — HTTP security-header audit and configuration.
+ #
+ # The "Configured" column is what Contao / the Security Suite intends to send;
+ # the "Observed" column is what a live audit scan actually saw on the response
+ # (which may also come from the web server, a proxy, a CDN or another
+ # extension). Application-level headers are injected by a kernel.response
+ # listener — never .htaccess — and only when not already present.
+ #
+ # Context: view (Headers\HeaderScreenView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set c = labels.headersPage ?? {} %}
+{% set root = view.selectedRoot %}
+{% set refPolicies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url'] %}
+
+{% block page_meta %}
+	{% if root %}
+		<div class="secsuite-pagehead__meta">
+			<span>{{ i.icon('module-headers') }} {{ root.label }}</span>
+			<span>{{ c.managed ?? 'Managed by Security Suite' }}: <b>{{ view.isManaged ? (c.yes ?? 'Yes') : (c.no ?? 'No') }}</b></span>
+			<span>{{ c.liveAudit ?? 'Live audit' }}: <b>{{ view.liveAuditAvailable ? (c.observed ?? 'observed') : (c.notObserved ?? 'not observed') }}</b></span>
+			{% if view.lastAuditAt %}<span>{{ c.lastAudit ?? 'Last audit' }}: <b>{{ view.lastAuditAt|date('d.m.Y H:i') }}</b></span>{% endif %}
+		</div>
+	{% endif %}
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{% if not view.hasRoots %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'module-headers', emptyTone: 'info', emptyTitle: (c.noRootsTitle ?? 'No website roots configured'), emptyBody: (c.noRootsBody ?? 'Security headers are configured per Contao website root. Create a website root first.')} only %}
+	{% else %}
+
+	{# ---- website root selector ---- #}
+	<form class="secsuite-filters" method="get" action="{{ path('contao_backend') }}">
+		<input type="hidden" name="do" value="{{ moduleKey }}">
+		<div class="secsuite-filters__row">
+			<label class="secsuite-field">
+				<span class="secsuite-field__label">{{ c.selectorLabel ?? 'Website root' }}</span>
+				<select class="secsuite-field__control" name="site" onchange="this.form.submit()">
+					{% for r in view.roots %}
+						<option value="{{ r.id }}"{{ root and r.id == root.id ? ' selected' }}>
+							{{ r.label }}{{ r.language ? ' · ' ~ r.language }} · #{{ r.id }}
+						</option>
+					{% endfor %}
+				</select>
+			</label>
+			<div class="secsuite-field">
+				<span class="secsuite-field__label">&nbsp;</span>
+				<button type="submit" class="secsuite-btn secsuite-btn--sm">{{ i.icon('arrow-right') }} {{ c.load ?? 'Load' }}</button>
+			</div>
+		</div>
+		<p class="secsuite-actions__note">{{ c.selectorHint ?? 'Headers are configured independently for each website root.' }}</p>
+	</form>
+
+	{% if root %}
+		{# ---- audit callouts ---- #}
+		{% if not view.liveAuditAvailable %}
+			<div class="secsuite-callout" data-token="info">{{ i.icon('severity-info') }}<div>
+				<b>{{ c.noLiveTitle ?? 'The live response has not been audited yet' }}</b>
+				{{ c.noLiveBody ?? 'Run a Security Suite audit scan (Dashboard → Run audit scan, or the CLI command) to fetch this website root\'s real HTTP response. Local and offline installations cannot be reached — run the audit from the production server.' }}
+				{% if view.observed.error %}<br><span class="secsuite-muted">{{ view.observed.error }}</span>{% endif %}
+			</div></div>
+		{% endif %}
+
+		{% for conflict in view.conflicts %}
+			<div class="secsuite-callout" data-token="{{ conflict.severity.token }}">{{ i.icon(conflict.severity.icon) }}<div>
+				<b>{{ conflict.headerName }}</b>{{ conflict.detail }}
+			</div></div>
+		{% endfor %}
+
+		{# ---- audit table ---- #}
+		<section class="secsuite-card" aria-labelledby="secsuite-hdr-audit-h">
+			<div class="secsuite-card__head">
+				<h3 class="secsuite-card__title" id="secsuite-hdr-audit-h">{{ c.auditTitle ?? 'Security header audit' }}</h3>
+				<span class="secsuite-card__hint">{{ view.liveAuditAvailable ? (c.auditHintLive ?? 'Configured vs. observed on the live response') : (c.auditHintNoLive ?? 'Configured only — no live response observed yet') }}</span>
+			</div>
+			<div class="secsuite-table__scroll">
+				<table class="secsuite-table">
+					<thead><tr>
+						<th>{{ c.colHeader ?? 'Header' }}</th>
+						<th>{{ c.colClass ?? 'Classification' }}</th>
+						<th>{{ c.colConfigured ?? 'Configured' }}</th>
+						<th>{{ c.colObserved ?? 'Observed' }}</th>
+						<th>{{ c.colStatus ?? 'Status' }}</th>
+					</tr></thead>
+					<tbody>
+					{% for r in view.rows %}
+						<tr>
+							<td class="secsuite-mono">{{ r.name }}</td>
+							<td><span class="secsuite-badge secsuite-badge--plain" data-token="{{ {'recommended':'positive','contextual':'info','legacy':'warning','sensitive':'warning','managed_elsewhere':'neutral'}[r.classification] ?? 'neutral' }}">{{ (c.classification[r.classification]) ?? r.classification }}</span></td>
+							<td class="secsuite-mono">{{ r.configuredValue ?? '—' }}</td>
+							<td class="secsuite-mono">
+								{% if not r.liveAuditAvailable %}<span class="secsuite-muted">?</span>
+								{% elseif r.observedValue %}{{ r.observedValue }}{% if r.observedCount > 1 %} <span class="secsuite-badge" data-token="warning">×{{ r.observedCount }}</span>{% endif %}
+								{% else %}—{% endif %}
+							</td>
+							<td>
+								{% set tok = {'ok':'positive','missing':'warning','not_observed':'neutral','external':'info','inactive':'neutral'}[r.status] ?? 'neutral' %}
+								<span class="secsuite-badge" data-token="{{ tok }}">{{ (c.status[r.status]) ?? r.status }}</span>
+							</td>
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+			<p class="secsuite-actions__note">
+				{{ c.hstsNote ?? 'Strict-Transport-Security is managed by Contao (contao.security.hsts)' }}: <b>{{ view.hstsEnabled ? (c.enabled ?? 'enabled') : (c.disabled ?? 'disabled') }}</b> ·
+				{{ c.cspNote ?? 'Content-Security-Policy is managed by the CSP module' }}: <b>{{ view.cspEnabledForRoot ? (c.enabled ?? 'enabled') : (c.disabled ?? 'disabled') }}</b>
+			</p>
+		</section>
+
+		{# ---- editor ---- #}
+		<form method="post" action="{{ path('contao_security_suite_headers_action', {site: root.id, action: 'save'}) }}">
+			<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+
+			<section class="secsuite-card">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.presetTitle ?? 'Preset' }}</h3></div>
+				<div class="secsuite-list">
+				{% for p in view.presets %}
+					<label class="secsuite-check">
+						<input type="radio" name="preset" value="{{ p.id }}"{{ (view.config.preset == p.id or (not view.config.preset and p.id == 'recommended')) ? ' checked' }}>
+						<span>
+							<b>{{ (c.preset[p.id]) ?? p.id|capitalize }}</b>
+							<span class="secsuite-muted">
+								<ul style="margin:4px 0 0; padding-left:18px">
+									{% for ch in p.changes %}<li>{{ ch }}</li>{% endfor %}
+								</ul>
+							</span>
+						</span>
+					</label>
+				{% endfor %}
+				</div>
+			</section>
+
+			<section class="secsuite-card">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.customTitle ?? 'Header values (used with the Custom preset)' }}</h3></div>
+
+				<label class="secsuite-check">
+					<input type="checkbox" name="contentTypeOptions"{{ view.config.policy.contentTypeOptions ? ' checked' }}>
+					<span><b>X-Content-Type-Options: nosniff</b><span class="secsuite-muted">{{ c.nosniffHint ?? 'Stops browsers MIME-sniffing a response into a different content type. Safe for every site.' }}</span></span>
+				</label>
+
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">Referrer-Policy</span>
+					<select class="secsuite-field__control" name="referrerPolicy">
+						<option value="">{{ c.leaveUnset ?? '(do not manage)' }}</option>
+						{% for rp in refPolicies %}<option value="{{ rp }}"{{ view.config.policy.referrerPolicy == rp ? ' selected' }}>{{ rp }}</option>{% endfor %}
+					</select>
+				</label>
+
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">X-Frame-Options <span class="secsuite-muted">({{ c.frameOptionsHint ?? 'clickjacking fallback — prefer a CSP frame-ancestors directive' }})</span></span>
+					<select class="secsuite-field__control" name="frameOptions">
+						<option value="">{{ c.leaveUnset ?? '(do not manage)' }}</option>
+						<option value="SAMEORIGIN"{{ view.config.policy.frameOptions == 'SAMEORIGIN' ? ' selected' }}>SAMEORIGIN</option>
+						<option value="DENY"{{ view.config.policy.frameOptions == 'DENY' ? ' selected' }}>DENY</option>
+					</select>
+				</label>
+
+				<details class="secsuite-advanced">
+					<summary class="secsuite-card__title">{{ c.permissionsTitle ?? 'Permissions-Policy' }}</summary>
+					<p class="secsuite-card__hint">{{ c.permissionsHint ?? 'Leave a feature blank to not manage it. Use () to deny for all origins, (self) to allow only your own site, or * to allow everywhere.' }}</p>
+					{% for feature in view.permissionsFeatures %}
+						<label class="secsuite-field">
+							<span class="secsuite-field__label">{{ feature }}</span>
+							<input class="secsuite-field__control secsuite-mono" type="text" name="pp_{{ feature }}" value="{{ view.config.policy.permissionsPolicy[feature]|default('') }}" placeholder="()">
+						</label>
+					{% endfor %}
+				</details>
+
+				<details class="secsuite-advanced">
+					<summary class="secsuite-card__title">{{ c.crossOriginTitle ?? 'Cross-origin isolation (contextual — can break embeds)' }}</summary>
+					<label class="secsuite-field"><span class="secsuite-field__label">Cross-Origin-Opener-Policy</span>
+						<input class="secsuite-field__control secsuite-mono" type="text" name="crossOriginOpenerPolicy" value="{{ view.config.policy.crossOriginOpenerPolicy|default('') }}" placeholder="same-origin"></label>
+					<label class="secsuite-field"><span class="secsuite-field__label">Cross-Origin-Resource-Policy</span>
+						<input class="secsuite-field__control secsuite-mono" type="text" name="crossOriginResourcePolicy" value="{{ view.config.policy.crossOriginResourcePolicy|default('') }}" placeholder="same-site"></label>
+					<label class="secsuite-field"><span class="secsuite-field__label">Cross-Origin-Embedder-Policy <span class="secsuite-muted">({{ c.coepHint ?? 'not recommended unless you specifically need cross-origin isolation' }})</span></span>
+						<input class="secsuite-field__control secsuite-mono" type="text" name="crossOriginEmbedderPolicy" value="{{ view.config.policy.crossOriginEmbedderPolicy|default('') }}" placeholder=""></label>
+				</details>
+
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">{{ c.customHeadersLabel ?? 'Additional headers (one per line, Name: value)' }}</span>
+					<textarea class="secsuite-field__control secsuite-mono" name="customHeaders" rows="3" placeholder="X-Permitted-Cross-Domain-Policies: none">{% for name, value in view.config.policy.customHeaders %}{{ name }}: {{ value }}
+{% endfor %}</textarea>
+				</label>
+			</section>
+
+			<section class="secsuite-card">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.generatedTitle ?? 'Headers this configuration would add' }}</h3></div>
+				{% if view.compiledHeaders is empty %}
+					<p class="secsuite-actions__note">{{ c.generatedEmpty ?? 'Nothing yet — choose a preset or set values above, then save.' }}</p>
+				{% else %}
+					<pre class="secsuite-cspcode">{% for name, value in view.compiledHeaders %}{{ name }}: {{ value }}
+{% endfor %}</pre>
+				{% endif %}
+				<p class="secsuite-actions__note">{{ c.applyNote ?? 'Applied through a response listener at the application level. An existing header set by your web server, a proxy or another extension is never overwritten.' }}</p>
+
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn">{{ i.icon('action-report') }} {{ c.save ?? 'Save & preview' }}</button>
+					<button type="submit" class="secsuite-btn secsuite-btn--primary"
+						formaction="{{ path('contao_security_suite_headers_action', {site: root.id, action: 'apply'}) }}"
+						data-secsuite-confirm="{{ c.applyConfirm ?? 'Apply these security headers to the selected website root now?' }}">
+						{{ i.icon('module-headers') }} {{ c.apply ?? 'Apply to website root' }}
+					</button>
+				</div>
+			</section>
+		</form>
+
+		{% if view.isManaged %}
+			<section class="secsuite-card">
+				<form method="post" action="{{ path('contao_security_suite_headers_action', {site: root.id, action: 'disable'}) }}">
+					<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+					<div class="secsuite-actions">
+						<button type="submit" class="secsuite-btn" data-secsuite-confirm="{{ c.disableConfirm ?? 'Disable Security Suite header management for this website root?' }}">{{ c.disable ?? 'Disable header management for this root' }}</button>
+					</div>
+					<p class="secsuite-actions__note">{{ c.disableHint ?? 'The response listener stops adding headers for this root. Your configuration is kept so it can be re-applied.' }}</p>
+				</form>
+			</section>
+		{% endif %}
+	{% endif %}
+	{% endif %}
+{% endblock %}

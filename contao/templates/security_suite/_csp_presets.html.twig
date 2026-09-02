@@ -1,0 +1,63 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — CSP preset selector (grouped checkbox cards).
+ #
+ # Context: view (Csp\CspScreenView), labels (MSC.securitySuite)
+ # Rendered inside the main CSP form; field names: presets[], presetOptions[<id>][origins]
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set p = labels.cspPage.presets %}
+{% set info = labels.cspPage.presetInfo %}
+{% set selectedIds = view.config.selectedPresetIds %}
+
+<div class="secsuite-card">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title">{{ p.title }}</h3>
+		<span class="secsuite-card__hint">{{ p.hint }}</span>
+	</div>
+
+	<div class="secsuite-actions">
+		<button type="button" class="secsuite-btn secsuite-btn--sm" data-secsuite-csp-selectall>{{ p.selectAll }}</button>
+		<button type="button" class="secsuite-btn secsuite-btn--sm" data-secsuite-csp-clearall>{{ p.clearAll }}</button>
+	</div>
+	<p class="secsuite-actions__note">{{ p.selectAllNote }}</p>
+
+	{% for category, presets in view.presetsByCategory %}
+		<div class="secsuite-presetgroup">
+			<p class="secsuite-section-label">{{ p.category[category] ?? category }}</p>
+			<div class="secsuite-presetgrid">
+				{% for preset in presets %}
+					{% set checked = preset.id in selectedIds %}
+					{% set meta = info[preset.id] ?? {'label': preset.id, 'description': ''} %}
+					<label class="secsuite-preset{{ checked ? ' is-on' }}">
+						<span class="secsuite-preset__head">
+							<input type="checkbox" name="presets[]" value="{{ preset.id }}"{{ checked ? ' checked' }} data-secsuite-csp-preset>
+							<span class="secsuite-preset__name">{{ meta.label }}</span>
+							{% if preset.compatibility %}<span class="secsuite-badge secsuite-badge--plain" data-token="warning">{{ p.compatibility }}</span>{% endif %}
+							{% if preset.broad %}<span class="secsuite-badge secsuite-badge--plain" data-token="warning">{{ p.broad }}</span>{% endif %}
+							{% if preset.requiresInput %}<span class="secsuite-badge secsuite-badge--plain" data-token="info">{{ p.needsInput }}</span>{% endif %}
+						</span>
+						<span class="secsuite-preset__desc">{{ meta.description }}</span>
+						{% if preset.requiresInput %}
+							{% for option in preset.options %}
+								<input class="secsuite-field__control secsuite-preset__input"
+									type="text"
+									name="presetOptions[{{ preset.id }}][{{ option.name }}]"
+									value="{{ view.config.optionsFor(preset.id)[option.name] ?? '' }}"
+									placeholder="{{ p.optionOriginsPlaceholder }}"
+									aria-label="{{ p.optionOriginsLabel }}">
+							{% endfor %}
+						{% endif %}
+					</label>
+				{% endfor %}
+			</div>
+		</div>
+	{% endfor %}
+</div>

@@ -1,0 +1,57 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set findings = data.openFindings()|sort((a, b) => b.severity.rank() - a.severity.rank()) %}
+
+<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-issues-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-issues-h">{{ labels.issues.title ?? 'Security issues requiring attention' }}</h3>
+		<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_issues'}) }}">{{ labels.issues.viewAll ?? 'All issues' }} {{ i.icon('arrow-right') }}</a>
+	</div>
+
+	<div class="secsuite-card__body">
+	{% if findings is empty %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {emptyTitle: labels.issues.emptyTitle ?? 'No open security issues', emptyBody: labels.issues.emptyBody ?? 'Nothing needs your attention right now.'} only %}
+	{% else %}
+		<div class="secsuite-list">
+		{% for f in findings %}
+			<article class="secsuite-finding">
+				<div class="secsuite-finding__badges">
+					{{ ui.severityBadge(f.severity, labels) }}
+					<span class="secsuite-badge" data-token="{{ f.status.token }}">{{ labels.findings.status[f.status.value] ?? f.status.value }}</span>
+				</div>
+				<div>
+					<div class="secsuite-finding__title">{{ f.title }}</div>
+					<p class="secsuite-finding__summary">{{ f.summary }}</p>
+					<div class="secsuite-finding__meta">
+						{{ ui.disciplineChip(f.discipline, labels) }}
+						{% if f.affectedComponent %}<span>{{ labels.findings.affected ?? 'Affected' }}: <b>{{ f.affectedComponent }}</b></span>{% endif %}
+						{% if f.firstDetected %}<span>{{ labels.findings.firstDetected ?? 'First detected' }}: <b>{{ f.firstDetected|date('d.m.Y') }}</b></span>{% endif %}
+						{% if f.lastDetected %}<span>{{ labels.findings.lastDetected ?? 'Last detected' }}: <b>{{ f.lastDetected|date('d.m.Y H:i') }}</b></span>{% endif %}
+						<span>{{ labels.findings.remediation ?? 'Remediation' }}: <b>{{ f.remediationAvailable ? (labels.findings.remediationAvailable ?? 'available') : (labels.findings.remediationManual ?? 'manual') }}</b></span>
+					</div>
+					{% if f.evidence %}
+						<details class="secsuite-finding__meta" style="margin-top:6px">
+							<summary style="cursor:pointer">{{ labels.findings.evidence ?? 'Evidence' }}</summary>
+							<ul style="margin:6px 0 0; padding-left:18px">
+								{% for e in f.evidence %}<li>{{ e }}</li>{% endfor %}
+							</ul>
+						</details>
+					{% endif %}
+					<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_issues', finding: f.id}) }}">{{ labels.findings.openDetails ?? 'Open details' }} {{ i.icon('arrow-right') }}</a>
+				</div>
+			</article>
+		{% endfor %}
+		</div>
+	{% endif %}
+	</div>
+</section>

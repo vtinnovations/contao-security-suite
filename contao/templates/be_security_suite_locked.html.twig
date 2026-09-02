@@ -1,0 +1,56 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — the screen a Pro-only section shows on the Free
+ # edition. Extends the suite shell (tabs + header) so it never looks broken:
+ # the tab bar is still there, this section's tab is still highlighted, and the
+ # body is a restrained "Pro required" explanation plus a reminder that the
+ # Security Dashboard and its analysis remain available.
+ #
+ # The module renders this INSTEAD OF the real section (SecuritySuitePageTrait::
+ # guardPro), so there is no protected module underneath — a direct do= URL
+ # lands here too.
+ #
+ # Context (see also _shell.html.twig): labels, licence, sectionName, statusKey,
+ #   statusLabel, settingsUrl, tabs
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% block body %}
+	<div class="secsuite-lede">
+		{% include "@Contao/security_suite/_pro_required.html.twig" with {
+			licence: licence,
+			featureName: sectionName,
+			statusLabel: statusLabel,
+			settingsUrl: settingsUrl,
+			compact: false,
+		} only %}
+
+		<section class="secsuite-card">
+			<div class="secsuite-callout" data-token="info">
+				{{ i.icon('module-dashboard') }}
+				<div>
+					<b>{{ licence.freeDashboardTitle ?? 'The Security Dashboard stays available' }}</b>
+					{{ licence.freeDashboardBody ?? 'The audit scan, the security score, open findings, the severity breakdown and the suspicious-login summary all keep working on the Free edition. Only configuration changes and one-click remediation need Pro.' }}
+				</div>
+			</div>
+			<p class="secsuite-actions" role="group">
+				<a class="secsuite-btn secsuite-btn--primary" href="{{ path('contao_backend', {do: 'security_suite_dashboard'}) }}">
+					{{ i.icon('module-dashboard') }} {{ labels.tabs.security_suite_dashboard ?? 'Dashboard' }}
+				</a>
+				{% if settingsUrl %}
+					<a class="secsuite-btn" href="{{ settingsUrl }}">
+						{{ i.icon('module-settings') }} {{ licence.openContaoSettings ?? 'Contao → Settings' }}
+					</a>
+				{% endif %}
+			</p>
+		</section>
+	</div>
+{% endblock %}

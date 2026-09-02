@@ -1,0 +1,47 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set maxAttempts = 1 %}
+{% for u in data.targetedUsernames %}{% set maxAttempts = max(maxAttempts, u.attempts) %}{% endfor %}
+
+{% set classNames = {
+	'unknown': labels.usernames.unknown ?? 'Username does not exist',
+	'valid_user': labels.usernames.validUser ?? 'Valid backend user',
+	'valid_administrator': labels.usernames.validAdmin ?? 'Valid administrator'
+} %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-usernames-h">
+	<h3 class="secsuite-card__title" id="secsuite-usernames-h">{{ labels.usernames.title ?? 'Top targeted usernames' }}</h3>
+
+	{% if data.targetedUsernames is empty %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {
+			emptyTitle: labels.usernames.emptyTitle ?? 'No failed backend logins recorded',
+			emptyBody: labels.usernames.emptyBody ?? 'No failed backend login attempts have been recorded since Security Suite monitoring began.'
+		} only %}
+	{% else %}
+	<div class="secsuite-list">
+		{% for u in data.targetedUsernames %}
+			<div class="secsuite-rank" data-token="{{ u.classification.token }}">
+				<span>
+					<span class="secsuite-rank__name">{{ u.username }}</span>
+					<span class="secsuite-badge secsuite-badge--plain" data-token="{{ u.classification.token }}" style="margin-left:6px">{{ classNames[u.classification.value] }}</span>
+					<span class="secsuite-bar__track" style="margin-top:5px; display:block">
+						<span class="secsuite-bar__fill" style="width: {{ (u.attempts / maxAttempts * 100)|round }}%"></span>
+					</span>
+				</span>
+				<span class="secsuite-rank__count">{{ u.attempts }}</span>
+			</div>
+		{% endfor %}
+	</div>
+
+	<p class="secsuite-card__hint">{{ labels.usernames.note ?? 'Failed logins against a valid administrator username are treated as higher severity.' }}</p>
+	{% endif %}
+</section>

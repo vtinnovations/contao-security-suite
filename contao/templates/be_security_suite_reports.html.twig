@@ -1,0 +1,142 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — reporting centre.
+ #
+ # Every figure is read from the persisted audit / finding / event / login
+ # stores (see Reports\ReportBuilder) — nothing re-runs a scan or hits the
+ # network. Export produces a formula-injection-safe CSV or a print-friendly
+ # HTML page for the browser's "Save as PDF".
+ #
+ # Context: view (Reports\ReportsView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set c = labels.reportsPage ?? {} %}
+{% set req = view.request %}
+{% set report = view.report %}
+{% set types = {
+	'current_security': c.typeCurrent ?? 'Current Security Report',
+	'scan': c.typeScan ?? 'Scan Report',
+	'findings': c.typeFindings ?? 'Findings Report',
+	'events': c.typeEvents ?? 'Security Events Report',
+	'login_security': c.typeLogin ?? 'Login Security Report'
+} %}
+{% set periods = {'today': 'Today', '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', '90d': 'Last 90 days', 'custom': 'Custom range'} %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		<span>{{ i.icon('module-reports') }} {{ report.title }}</span>
+		<span>{{ c.mode ?? 'Mode' }}: <b>{{ report.mode|capitalize }}</b></span>
+		{% if req.type.usesPeriod() %}<span>{{ c.period ?? 'Period' }}: <b>{{ report.period.label }}</b></span>{% endif %}
+		<span>{{ c.generated ?? 'Generated' }}: <b>{{ report.generatedAt|date('d.m.Y H:i') }}</b></span>
+	</div>
+{% endblock %}
+
+{% block body %}
+	{# ---- selector ---- #}
+	<form class="secsuite-filters" method="get" action="{{ path('contao_backend') }}">
+		<input type="hidden" name="do" value="{{ moduleKey }}">
+		<div class="secsuite-filters__row">
+			<label class="secsuite-field"><span class="secsuite-field__label">{{ c.reportType ?? 'Report' }}</span>
+				<select class="secsuite-field__control" name="type" onchange="this.form.submit()">
+					{% for key, label in types %}<option value="{{ key }}"{{ req.type.value == key ? ' selected' }}>{{ label }}</option>{% endfor %}
+				</select>
+			</label>
+			<label class="secsuite-field"><span class="secsuite-field__label">{{ c.mode ?? 'Mode' }}</span>
+				<select class="secsuite-field__control" name="mode">
+					<option value="executive"{{ req.mode == 'executive' ? ' selected' }}>{{ c.executive ?? 'Executive' }}</option>
+					<option value="technical"{{ req.mode == 'technical' ? ' selected' }}>{{ c.technical ?? 'Technical' }}</option>
+				</select>
+			</label>
+
+			{% if req.type.usesPeriod() %}
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ c.period ?? 'Period' }}</span>
+					<select class="secsuite-field__control" name="period">
+						{% for key, label in periods %}<option value="{{ key }}"{{ report.period.preset == key ? ' selected' }}>{{ label }}</option>{% endfor %}
+					</select>
+				</label>
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.from ?? 'From' }}</span>
+					<input class="secsuite-field__control" type="date" name="from" value="{{ report.period.from|date('Y-m-d') }}">
+				</label>
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.to ?? 'To' }}</span>
+					<input class="secsuite-field__control" type="date" name="to" value="{{ report.period.to|date('Y-m-d') }}">
+				</label>
+			{% endif %}
+
+			{% if req.type.value == 'scan' %}
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ c.scan ?? 'Scan' }}</span>
+					<select class="secsuite-field__control" name="scan">
+						<option value="">{{ c.latestScan ?? 'Latest completed' }}</option>
+						{% for s in view.scans %}<option value="{{ s.id }}"{{ req.scanId == s.id ? ' selected' }}>{{ s.label }}</option>{% endfor %}
+					</select>
+				</label>
+			{% endif %}
+
+			{% if req.type.value in ['findings', 'events'] %}
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.severity ?? 'Severity' }}</span>
+					<select class="secsuite-field__control" name="severity">
+						<option value="">{{ labels.filters.all ?? 'All' }}</option>
+						{% for sev in ['critical','high','medium','low','info'] %}<option value="{{ sev }}"{{ req.severity == sev ? ' selected' }}>{{ sev|capitalize }}</option>{% endfor %}
+					</select>
+				</label>
+			{% endif %}
+			{% if req.type.value == 'findings' %}
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.status ?? 'Status' }}</span>
+					<select class="secsuite-field__control" name="status">
+						<option value="">{{ labels.filters.all ?? 'All' }}</option>
+						{% for st in ['open','resolved','ignored','risk_accepted'] %}<option value="{{ st }}"{{ req.status == st ? ' selected' }}>{{ st|replace({'_':' '})|capitalize }}</option>{% endfor %}
+					</select>
+				</label>
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.category ?? 'Area' }}</span>
+					<select class="secsuite-field__control" name="category">
+						<option value="">{{ labels.filters.all ?? 'All' }}</option>
+						{% for cat in view.categories %}<option value="{{ cat }}"{{ req.category == cat ? ' selected' }}>{{ cat|replace({'_':' '})|capitalize }}</option>{% endfor %}
+					</select>
+				</label>
+			{% endif %}
+			{% if req.type.value == 'events' %}
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ labels.filters.eventType ?? 'Category' }}</span>
+					<select class="secsuite-field__control" name="family">
+						<option value="">{{ labels.filters.all ?? 'All' }}</option>
+						{% for fam in view.families %}<option value="{{ fam }}"{{ req.family == fam ? ' selected' }}>{{ fam|capitalize }}</option>{% endfor %}
+					</select>
+				</label>
+			{% endif %}
+		</div>
+		<div class="secsuite-filters__actions">
+			<button type="submit" class="secsuite-btn secsuite-btn--sm">{{ labels.filters.apply ?? 'Apply' }}</button>
+			<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: moduleKey}) }}">{{ labels.filters.reset ?? 'Reset' }}</a>
+		</div>
+	</form>
+
+	{# ---- export ---- #}
+	<section class="secsuite-card">
+		<div class="secsuite-actions">
+			{% for fmt, label in {'csv': (c.exportCsv ?? 'Export CSV'), 'print': (c.exportPrint ?? 'Print / Save as PDF')} %}
+				<form method="post" action="{{ path('contao_security_suite_report_export', {format: fmt}) }}"{{ fmt == 'print' ? ' target="_blank"' }} style="display:contents">
+					<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+					{% for k, v in req.toQuery() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+					<button type="submit" class="secsuite-btn secsuite-btn--sm">{{ i.icon(fmt == 'csv' ? 'action-report' : 'external') }} {{ label }}</button>
+				</form>
+			{% endfor %}
+		</div>
+		<p class="secsuite-actions__note">{{ c.exportNote ?? 'CSV cells are formula-injection-safe. Reports never contain secrets; usernames and IP addresses follow the privacy settings.' }}</p>
+	</section>
+
+	{# ---- preview ---- #}
+	{% if report.isEmpty() %}
+		<section class="secsuite-card">
+			{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'module-reports', emptyTone: 'info', emptyTitle: (c.emptyTitle ?? 'This report has no data for the selected window.'), emptyBody: (c.emptyBody ?? 'Run an audit scan, adjust the period or clear the filters.')} only %}
+		</section>
+	{% else %}
+		{% include "@Contao/security_suite/_report_body.html.twig" with {report: report} only %}
+	{% endif %}
+{% endblock %}

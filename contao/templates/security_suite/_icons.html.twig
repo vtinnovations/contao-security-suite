@@ -1,0 +1,63 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — inline SVG icon sprite.
+ #
+ # Rendered once per page. Every icon is a stroked 24x24 glyph using
+ # currentColor, so icons inherit severity/token colours from their context and
+ # adapt to light and dark backend themes without extra assets.
+ #}
+{% macro sprite() %}
+	<svg class="secsuite-vh" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+		<defs>
+			<symbol id="secsuite-i-module-dashboard" viewBox="0 0 24 24"><path d="M4 13h7V4H4zM13 20h7V10h-7zM4 20h7v-4H4zM13 7h7V4h-7z"/></symbol>
+			<symbol id="secsuite-i-module-issues" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".5"/></symbol>
+			<symbol id="secsuite-i-module-events" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.4"/><circle cx="14" cy="12" r="1.4"/><circle cx="10" cy="18" r="1.4"/></symbol>
+			<symbol id="secsuite-i-module-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></symbol>
+			<symbol id="secsuite-i-module-csp" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 7.5 8 9 4.5-1.5 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+			<symbol id="secsuite-i-module-headers" viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M4 9h16M8 5v4"/></symbol>
+			<symbol id="secsuite-i-module-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5a3 3 0 0 1 0 6M21 20c0-2.5-1.5-4.6-3.6-5.5"/></symbol>
+			<symbol id="secsuite-i-module-files" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z"/><path d="M13 3v7h7"/></symbol>
+			<symbol id="secsuite-i-module-extensions" viewBox="0 0 24 24"><path d="M10 4H5a1 1 0 0 0-1 1v5h1.5a2.5 2.5 0 0 1 0 5H4v4a1 1 0 0 0 1 1h5v-1.5a2.5 2.5 0 0 1 5 0V20h4a1 1 0 0 0 1-1v-5h-1.5a2.5 2.5 0 0 1 0-5H20V5a1 1 0 0 0-1-1h-5v1.5a2.5 2.5 0 0 1-5 0z"/></symbol>
+			<symbol id="secsuite-i-module-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></symbol>
+			<symbol id="secsuite-i-module-reports" viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+			<symbol id="secsuite-i-module-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M3 12h3M18 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+
+			<symbol id="secsuite-i-severity-critical" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
+			<symbol id="secsuite-i-severity-high" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 9v5M12 17v.5"/></symbol>
+			<symbol id="secsuite-i-severity-warning" viewBox="0 0 24 24"><path d="M12 4 3 19h18z"/><path d="M12 10v4M12 16.5v.5"/></symbol>
+			<symbol id="secsuite-i-severity-low" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><circle cx="12" cy="16" r=".5"/></symbol>
+			<symbol id="secsuite-i-severity-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 8v.5"/></symbol>
+			<symbol id="secsuite-i-severity-success" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+			<symbol id="secsuite-i-severity-healthy" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 7.5 8 9 4.5-1.5 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+
+			<symbol id="secsuite-i-discipline-monitor" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol>
+			<symbol id="secsuite-i-discipline-audit" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3-6 3V5a1 1 0 0 1 1-1z"/><path d="m9.5 11 2 2 3.5-4"/></symbol>
+			<symbol id="secsuite-i-discipline-protect" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 7.5 8 9 4.5-1.5 8-4 8-9V6z"/><path d="M12 8v4M12 15v.5"/></symbol>
+
+			<symbol id="secsuite-i-event-login-failed" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m6 9 6 6M12 9l-6 6"/></symbol>
+			<symbol id="secsuite-i-event-login-ok" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m4 12 3 3 6-7"/></symbol>
+			<symbol id="secsuite-i-event-suspicious" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 0 1 12 8c1.4 0 2.5 1 2.5 2.3 0 2-2.5 2.2-2.5 3.7M12 16.5v.5"/></symbol>
+
+			<symbol id="secsuite-i-action-scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></symbol>
+			<symbol id="secsuite-i-action-report" viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M14 3v5h5M9 14l2 2 4-5"/></symbol>
+			<symbol id="secsuite-i-trend-up" viewBox="0 0 24 24"><path d="M4 17 10 11l4 4 6-7M15 8h5v5"/></symbol>
+			<symbol id="secsuite-i-trend-down" viewBox="0 0 24 24"><path d="M4 7 10 13l4-4 6 7M15 16h5v-5"/></symbol>
+			<symbol id="secsuite-i-trend-flat" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+			<symbol id="secsuite-i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+			<symbol id="secsuite-i-external" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M18 14v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"/></symbol>
+			<symbol id="secsuite-i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+			<symbol id="secsuite-i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></symbol>
+			<symbol id="secsuite-i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><path d="M12 15v3"/></symbol>
+		</defs>
+	</svg>
+{% endmacro %}
+
+{%- macro icon(name, extraClass = '') -%}
+<svg class="secsuite-icon{{ extraClass ? ' ' ~ extraClass }}" aria-hidden="true" focusable="false"><use href="#secsuite-i-{{ name }}"></use></svg>
+{%- endmacro -%}

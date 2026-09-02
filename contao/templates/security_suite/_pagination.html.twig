@@ -1,0 +1,39 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — server-side pagination control.
+ #
+ # Context:
+ #   page       Persistence\ResultPage
+ #   moduleKey  backend module key (do=)
+ #   baseParams map of current filter params to preserve in the links
+ #   labels     MSC.securitySuite
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% if page.pageCount > 1 %}
+	<nav class="secsuite-pager" aria-label="{{ labels.pagination.page|default('Pagination') }}">
+		{% if page.hasPrevious %}
+			<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', baseParams|merge({do: moduleKey, page: page.page - 1})) }}">
+				{{ i.icon('arrow-right', 'secsuite-flip') }} {{ labels.pagination.previous|default('Previous') }}
+			</a>
+		{% else %}
+			<span class="secsuite-btn secsuite-btn--sm" aria-disabled="true">{{ labels.pagination.previous|default('Previous') }}</span>
+		{% endif %}
+
+		<span class="secsuite-pager__status">{{ labels.pagination.page|default('Page %d of %d')|format(page.page, page.pageCount) }}</span>
+
+		{% if page.hasNext %}
+			<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', baseParams|merge({do: moduleKey, page: page.page + 1})) }}">
+				{{ labels.pagination.next|default('Next') }} {{ i.icon('arrow-right') }}
+			</a>
+		{% else %}
+			<span class="secsuite-btn secsuite-btn--sm" aria-disabled="true">{{ labels.pagination.next|default('Next') }}</span>
+		{% endif %}
+	</nav>
+{% endif %}

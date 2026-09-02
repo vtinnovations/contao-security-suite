@@ -1,0 +1,167 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — backend Security Dashboard.
+ #
+ # Extends the shared suite shell (tabs + spacing + page header). This template
+ # only supplies the dashboard's header meta/actions and arranges the content
+ # components; all data and chart geometry is prepared by services
+ # (see DashboardPresenter) from real scan, finding and event records.
+ #
+ # Context (see also _shell.html.twig):
+ #   data          Vtinnovations\ContaoSecuritySuite\Model\DashboardData
+ #   charts        pre-computed inline-SVG geometry
+ #   selectedRange default activity period ('24h'|'7d'|'30d')
+ #   isDemoData    bool
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		{% if data.sites|length > 1 %}
+			<span class="secsuite-siteselect">
+				{{ i.icon('globe') }}
+				<label class="secsuite-vh" for="secsuite-site">{{ labels.sites.label ?? 'Website' }}</label>
+				<select id="secsuite-site" data-secsuite-site>
+					{% for s in data.sites %}
+						<option value="{{ s.id }}" {{ s.id == data.selectedSiteId ? 'selected' }}>
+							{{ s.label }}{% if s.score is not null and not s.isAll %} · {{ s.score }}{% endif %}
+						</option>
+					{% endfor %}
+				</select>
+			</span>
+		{% endif %}
+		{% if data.scan.hasRun and data.scan.lastRun %}
+			<span>{{ i.icon('clock') }} {{ labels.dashboard.lastScan ?? 'Last audit' }}: {{ data.scan.lastRun|date('d.m.Y H:i') }}</span>
+		{% else %}
+			<span>{{ i.icon('clock') }} {{ labels.scan.neverRun ?? 'No audit has run yet' }}</span>
+		{% endif %}
+		{% if data.monitoringSince %}
+			<span>{{ labels.dashboard.monitoringSince ?? 'Monitoring since' }} {{ data.monitoringSince|date('d.m.Y') }}</span>
+		{% else %}
+			<span>{{ labels.dashboard.monitoringStarted ?? 'Monitoring active — no events recorded yet' }}</span>
+		{% endif %}
+		{% if licencePro is defined %}
+			{% set licLabel = licencePro
+				? (labels.licence.edition.pro ?? 'Pro')
+				: (labels.licence.edition.free ?? 'Free') %}
+			{% if settingsUrl %}
+				<a class="secsuite-editiontag{{ licencePro ? ' is-pro' }}" href="{{ settingsUrl }}"
+					title="{{ labels.licence.manageInSettings ?? 'Manage the licence in Contao → Settings' }}">
+					{{ licencePro ? i.icon('discipline-protect') : i.icon('lock') }} {{ licLabel }}
+				</a>
+			{% else %}
+				<span class="secsuite-editiontag{{ licencePro ? ' is-pro' }}">
+					{{ licencePro ? i.icon('discipline-protect') : i.icon('lock') }} {{ licLabel }}
+				</span>
+			{% endif %}
+		{% endif %}
+	</div>
+{% endblock %}
+
+{% block page_actions %}
+	<div class="secsuite-pagehead__actions">
+		<div class="secsuite-actions" role="group" aria-label="{{ labels.actions.label ?? 'Actions' }}">
+			<form method="post" action="{{ path('contao_security_suite_scan_run') }}" style="display:contents">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				<button type="submit" class="secsuite-btn secsuite-btn--primary">
+					{{ i.icon('action-scan') }} {{ labels.actions.runScan ?? 'Run audit scan' }}
+				</button>
+			</form>
+			{% if licencePro is not defined or licencePro %}
+				{% set rs = remediationSummary|default(null) %}
+				{% set dashFixAll = rs ? {
+					url: path('contao_security_suite_remediation_bulk', {scope: 'global'}),
+					token: contao.request_token,
+					scope: 'global',
+					title: labels.remediation.dialog.confirmTitle,
+					intro: labels.remediation.dialog.globalIntro|format(rs.autoFixable),
+					fixHead: labels.remediation.dialog.willFix,
+					manualHead: labels.remediation.dialog.needsPerson,
+					fix: rs.fixTitles,
+					manual: rs.manualTitles,
+					review: rs.reviewTitles|default([]),
+					reviewHead: labels.remediation.dialog.reviewHead,
+					confirmLabel: labels.remediation.dialog.fixCount|format(rs.autoFixable),
+					warning: labels.remediation.dialog.globalWarning
+				} : null %}
+				<a class="secsuite-btn secsuite-btn--primary" href="{{ path('contao_backend', {do: 'security_suite_issues', remediate: 'plan'}) }}"
+					{% if dashFixAll %}data-secsuite-fixall="{{ dashFixAll|json_encode }}"{% endif %}>
+					{{ i.icon('discipline-protect') }} {{ labels.remediation.fixAllIssues ?? 'Fix all issues' }}
+					{%- if rs and rs.autoFixable > 0 %} ({{ rs.autoFixable }}){% endif %}
+				</a>
+			{% else %}
+				<a class="secsuite-btn secsuite-btn--locked" href="{{ settingsUrl|default(path('contao_backend', {do: 'settings'})) }}"
+					title="{{ labels.licence.fixAllLocked ?? 'Automatic remediation requires Contao Security Suite Pro' }}">
+					{{ i.icon('lock') }} {{ labels.remediation.fixAllIssues ?? 'Fix all issues' }}
+					<span class="secsuite-btn__tag">{{ labels.licence.proTag ?? 'Pro' }}</span>
+				</a>
+			{% endif %}
+			<a class="secsuite-btn" href="{{ path('contao_backend', {do: 'security_suite_reports'}) }}">
+				{{ i.icon('action-report') }} {{ labels.actions.viewReport ?? 'View report' }}
+			</a>
+		</div>
+		<span class="secsuite-actions__note">
+			{{ labels.actions.auditOnly ?? 'The audit only reads configuration and records findings. It changes nothing on the site.' }}
+			{% if licencePro is defined and not licencePro %}
+				{{ labels.licence.dashboardFreeNote ?? 'Automatic remediation and every tab other than the Dashboard need a Pro licence.' }}
+			{% endif %}
+		</span>
+	</div>
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+
+	{% if data.scan.score is defined and data.score.total is not null and data.score.partialCoverage %}
+		<div class="secsuite-callout" data-token="info" role="note">
+			{{ i.icon('discipline-audit') }}
+			<div>
+				<b>{{ labels.coverage.title ?? 'Score reflects the checks implemented so far' }}</b>
+				{{ labels.coverage.body ?? 'The security score and findings come from the security checks that exist today, not full product coverage. More checks are added in later stages.' }}
+			</div>
+		</div>
+	{% endif %}
+
+	{#
+	 # Compact packed layout. Every Stage-1 dashboard section is still present —
+	 # this only regroups them into a wide "main" column (the tall, time-shaped
+	 # cards) and a compact "side" column (the focused watch cards), each an
+	 # independent vertical stack so no card is stretched to match a taller
+	 # neighbour. See .secsuite-dash in security-suite.css.
+	 #}
+	<div class="secsuite-dash">
+		<div class="secsuite-dash__summary">
+			{% include "@Contao/security_suite/_score.html.twig" %}
+			{% include "@Contao/security_suite/_kpis.html.twig" %}
+		</div>
+
+		<div class="secsuite-dash__main">
+			{% include "@Contao/security_suite/_activity.html.twig" %}
+			{% include "@Contao/security_suite/_issues.html.twig" %}
+			{% include "@Contao/security_suite/_breakdown.html.twig" %}
+			{% include "@Contao/security_suite/_events.html.twig" %}
+			{% include "@Contao/security_suite/_attack_sources.html.twig" %}
+			{% include "@Contao/security_suite/_timeline.html.twig" %}
+		</div>
+
+		<div class="secsuite-dash__side">
+			{% include "@Contao/security_suite/_findings_donut.html.twig" %}
+			{% include "@Contao/security_suite/_login_intelligence.html.twig" %}
+			{% include "@Contao/security_suite/_targeted_usernames.html.twig" %}
+			{% include "@Contao/security_suite/_controls.html.twig" %}
+			{% include "@Contao/security_suite/_score_trend.html.twig" %}
+			{% include "@Contao/security_suite/_scan.html.twig" %}
+			{% include "@Contao/security_suite/_csp.html.twig" %}
+		</div>
+	</div>
+{% endblock %}

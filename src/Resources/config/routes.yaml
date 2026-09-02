@@ -1,0 +1,167 @@
+# Contao Security Suite
+# Package: vtinnovations/contao-security-suite
+# Copyright: V&T Innovations Team
+# Licence: proprietary
+# Website: https://www.v-t.one
+
+# Backend "Run scan" action. POST + backend scope: Contao validates the request
+# token automatically for backend-scoped POST requests, and the controller
+# re-checks it and the module permission before running an AUDIT-ONLY scan.
+contao_security_suite_scan_run:
+    path: /contao-security-suite/scan/run
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\ScanController
+    methods: [POST]
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# Finding lifecycle actions (ignore / accept risk / reopen). POST + backend
+# scope; the controller re-checks the request token and the module permission,
+# takes the acting administrator from the session, and only changes the
+# finding's own status.
+contao_security_suite_finding_action:
+    path: /contao-security-suite/finding/{id}/{action}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\FindingActionController
+    methods: [POST]
+    requirements:
+        id: '\d+'
+        action: 'ignore|accept-risk|reopen'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# CSV export of the currently filtered security events. POST + backend scope;
+# read-only. Only the query-matching rows are streamed, formula-injection-safe.
+contao_security_suite_events_export:
+    path: /contao-security-suite/events/export
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\EventExportController
+    methods: [POST]
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# CSP configuration actions for one website root: save the editor draft, apply
+# the compiled policy to the native tl_page CSP fields, disable Security-Suite
+# management, restore the previous configuration. POST + backend scope; the
+# controller re-checks the request token, the module permission and that {site}
+# really is a Contao website root.
+contao_security_suite_csp_action:
+    path: /contao-security-suite/csp/{site}/{action}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\CspController
+    methods: [POST]
+    requirements:
+        site: '\d+'
+        action: 'save|apply|disable|restore'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# Application-level security-header configuration for one website root: save the
+# editor draft, apply it (activates the response listener for that root), or
+# disable Security-Suite header management. POST + backend scope; the controller
+# re-checks the request token, the module permission and that {site} is a root.
+contao_security_suite_headers_action:
+    path: /contao-security-suite/headers/{site}/{action}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\HeaderController
+    methods: [POST]
+    requirements:
+        site: '\d+'
+        action: 'save|apply|disable'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# File-integrity baseline actions: establish a first baseline, or update it to
+# the current filesystem state. Deliberate, confirmed operations — POST + backend
+# scope; the controller re-checks the request token and the module permission
+# and records a security event.
+contao_security_suite_files_baseline:
+    path: /contao-security-suite/files/baseline/{action}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\FileBaselineController
+    methods: [POST]
+    requirements:
+        action: 'establish|update'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# Per-file remediation of a sensitive exposed file from the Files screen: move it
+# into the non-public quarantine area, or permanently delete it. POST + backend
+# scope; the controller re-checks the request token, a Pro entitlement and the
+# Files-module permission, resolves the requested path against the current scan's
+# sensitive findings and re-validates it before touching the filesystem.
+contao_security_suite_file_action:
+    path: /contao-security-suite/files/action/{action}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\FileActionController
+    methods: [POST]
+    requirements:
+        action: 'quarantine|delete'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# Persist a Security Suite settings form submission. POST + backend scope; the
+# controller re-checks the request token and the module permission, validates
+# every value against the setting schema and logs security-relevant changes.
+contao_security_suite_settings_save:
+    path: /contao-security-suite/settings/save
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\SettingsController
+    methods: [POST]
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# One-click remediation. Fix one finding, roll one back, or run a scoped bulk
+# "Fix all". POST + backend scope; the controller re-checks the request token and
+# a remediation capability (Contao admin, or access to both the Security Issues
+# and the Settings modules), validates the finding is still current and that a
+# real handler supports it, then runs PREVIEW → APPLY → VERIFY → RESCAN → RESOLVE
+# through the RemediationCoordinator. Never reachable through GET.
+contao_security_suite_remediation_finding:
+    path: /contao-security-suite/remediation/finding/{id}/{op}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\RemediationController::finding
+    methods: [POST]
+    requirements:
+        id: '\d+'
+        op: 'fix|rollback'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+contao_security_suite_remediation_bulk:
+    path: /contao-security-suite/remediation/bulk/{scope}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\RemediationController::bulk
+    methods: [POST]
+    requirements:
+        scope: 'global|section'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+# V&T.ONE server-initiated licence delivery. The only public (non-backend) route
+# this bundle owns: the vendor POSTs a complete signed licence package here
+# instead of waiting to be asked. Anonymous by necessity (server-to-server, no
+# backend session) and therefore authenticated cryptographically — signed
+# request (vt-one/request-sig-v1), replay/idempotency journal, exact-byte MD5
+# and document/envelope signatures. All HTTP methods route here so a GET answers
+# 405, not 404. Handled by RecordDeliveryController.
+contao_security_suite_license_updater:
+    path: /rest/api/v1/contao-security-suite-license-updater
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\RecordDeliveryController
+    defaults:
+        _scope: frontend
+        _token_check: false
+
+# Export the currently selected report as CSV (formula-injection-safe) or a
+# print-friendly HTML page. POST + backend scope; read-only; the controller
+# re-checks the request token and the module permission and records the export
+# as a security event.
+contao_security_suite_report_export:
+    path: /contao-security-suite/reports/export/{format}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\ReportExportController
+    methods: [POST]
+    requirements:
+        format: 'csv|print'
+    defaults:
+        _scope: backend
+        _token_check: true

@@ -1,0 +1,147 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Extensions (Composer dependency security).
+ #
+ # The inventory and integrity signals are read from local Composer files; the
+ # vulnerability report is the cached result of the last audit scan. Opening this
+ # screen never runs `composer audit`.
+ #
+ # Context: view (Extensions\ExtensionSecurityView), labels, moduleKey, tabs
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set c = labels.extensionsPage ?? {} %}
+{% set extTabs = {'extensions': (c.tabExtensions ?? 'Contao extensions'), 'dependencies': (c.tabDependencies ?? 'Dependencies'), 'advisories': (c.tabAdvisories ?? 'Advisories'), 'integrity': (c.tabIntegrity ?? 'Composer integrity')} %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		{% if view.contaoCoreVersion %}<span>{{ i.icon('module-system') }} contao/core-bundle {{ view.contaoCoreVersion }}</span>{% endif %}
+		<span>{{ view.packageCount }} {{ c.packagesInstalled ?? 'packages installed' }}</span>
+		{% if view.auditRanAt %}<span>{{ c.lastAudit ?? 'Last dependency audit' }}: <b>{{ view.auditRanAt|date('d.m.Y H:i') }}</b></span>{% endif %}
+	</div>
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{% if not view.inventoryAvailable %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'module-extensions', emptyTone: 'info', emptyTitle: (c.noInventoryTitle ?? 'Composer metadata is not readable'), emptyBody: (c.noInventoryBody ?? 'vendor/composer/installed.json could not be read, so the package inventory is unavailable.')} only %}
+	{% else %}
+
+	{# ---- vulnerability status ---- #}
+	{% set status = view.auditStatus() %}
+	<section class="secsuite-card">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.auditTitle ?? 'Dependency vulnerability audit' }}</h3></div>
+		{% if status == 'never' %}
+			<div class="secsuite-callout" data-token="info">{{ i.icon('severity-info') }}<div>
+				<b>{{ c.auditNever ?? 'No dependency audit has run yet' }}</b>
+				{{ c.auditNeverBody ?? 'Run a Security Suite audit scan (Dashboard → Run audit scan, or the CLI command). It runs "composer audit" against the advisory database.' }}
+			</div></div>
+		{% elseif status == 'clean' %}
+			<div class="secsuite-callout" data-token="positive">{{ i.icon('severity-success') }}<div>
+				<b>{{ c.auditClean ?? 'No known vulnerabilities' }}</b>
+				{{ c.auditCleanBody ?? 'The last "composer audit" checked every locked package against the advisory database and found nothing.' }}
+			</div></div>
+		{% elseif status == 'vulnerable' %}
+			<div class="secsuite-callout" data-token="critical">{{ i.icon('severity-critical') }}<div>
+				<b>{{ (c.auditVulnerable ?? '%d known vulnerability/vulnerabilities in installed dependencies')|format(view.advisories()|length) }}</b>
+				{{ c.auditVulnerableBody ?? 'Update the affected packages to a fixed version. See the Advisories tab below.' }}
+			</div></div>
+		{% else %}
+			<div class="secsuite-callout" data-token="warning">{{ i.icon('severity-warning') }}<div>
+				<b>{{ c.auditUnavailable ?? 'The dependency audit could not run' }}</b>
+				{{ c.auditUnavailableBody ?? 'The vulnerability status is UNKNOWN — not confirmed safe.' }}
+				{% if view.audit %}<br><span class="secsuite-muted">{{ view.audit.message }}</span>{% endif %}
+			</div></div>
+		{% endif %}
+	</section>
+
+	{# ---- tabs ---- #}
+	<nav class="secsuite-filters"><div class="secsuite-filters__row">
+		{% for key, label in extTabs %}
+			<a class="secsuite-btn secsuite-btn--sm{{ view.tab == key ? ' secsuite-btn--primary' }}" href="{{ path('contao_backend', {do: moduleKey, tab: key}) }}">{{ label }}{% if key == 'advisories' and view.advisories()|length %} ({{ view.advisories()|length }}){% endif %}{% if key == 'integrity' and not view.integrity.isHealthy() %} !{% endif %}</a>
+		{% endfor %}
+	</div></nav>
+
+	{% if view.tab == 'advisories' %}
+		<section class="secsuite-card">
+			<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.advisoriesTitle ?? 'Security advisories' }}</h3></div>
+			{% if view.advisories() is empty %}
+				{% include "@Contao/security_suite/_empty.html.twig" with {emptyTitle: (status == 'clean' ? (c.advisoriesEmptyClean ?? 'No advisories — the last audit found no known vulnerabilities.') : (c.advisoriesEmptyUnknown ?? 'No advisory data — the audit has not run or could not complete.')), emptyTone: (status == 'clean' ? 'positive' : 'info'), emptyIcon: (status == 'clean' ? 'severity-healthy' : 'severity-info')} only %}
+			{% else %}
+				<div class="secsuite-list">
+				{% for a in view.advisories() %}
+					<article class="secsuite-finding">
+						<div class="secsuite-finding__badges">{{ ui.severityBadge(a.severityEnum(), labels) }}<span class="secsuite-badge secsuite-badge--plain" data-token="neutral">{{ a.cve ?? a.advisoryId }}</span></div>
+						<div>
+							<div class="secsuite-finding__title">{{ a.packageName }} — {{ a.title }}</div>
+							<div class="secsuite-finding__meta">
+								<span>{{ c.affected ?? 'Affected' }}: <b class="secsuite-mono">{{ a.affectedVersions }}</b></span>
+								{% if a.reportedAt %}<span>{{ c.reported ?? 'Reported' }}: {{ a.reportedAt }}</span>{% endif %}
+								{% if a.link %}<a class="secsuite-card__link" href="{{ a.link }}" target="_blank" rel="noopener noreferrer">{{ c.reference ?? 'Reference' }} {{ i.icon('external') }}</a>{% endif %}
+							</div>
+						</div>
+					</article>
+				{% endfor %}
+				</div>
+			{% endif %}
+		</section>
+	{% elseif view.tab == 'integrity' %}
+		<section class="secsuite-card">
+			<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.integrityTitle ?? 'Composer integrity' }}</h3></div>
+			<dl class="secsuite-deflist">
+				<div><dt>composer.json {{ c.valid ?? 'valid' }}</dt><dd>{{ view.integrity.composerJsonValid ? i.icon('severity-success') : i.icon('severity-high') }}</dd></div>
+				<div><dt>composer.lock {{ c.present ?? 'present' }}</dt><dd>{{ view.integrity.composerLockPresent ? i.icon('severity-success') : i.icon('severity-high') }}</dd></div>
+				<div><dt>{{ c.installedMeta ?? 'Installed metadata present' }}</dt><dd>{{ view.integrity.installedMetadataPresent ? i.icon('severity-success') : i.icon('severity-high') }}</dd></div>
+				<div><dt>{{ c.lockSync ?? 'Lock matches installed' }}</dt><dd>{{ view.integrity.lockMatchesInstalled ? i.icon('severity-success') : i.icon('severity-warning') }}</dd></div>
+			</dl>
+			{% if not view.integrity.isHealthy() %}
+				<ul class="secsuite-featurelist">{% for issue in view.integrity.issues %}<li>{{ i.icon('severity-warning') }} <span>{{ issue }}</span></li>{% endfor %}</ul>
+			{% endif %}
+			<p class="secsuite-actions__note">{{ c.integrityNote ?? 'Guidance only — the Security Suite never runs composer install or composer update.' }}</p>
+		</section>
+	{% else %}
+		{% set packages = view.tab == 'dependencies' ? view.dependencies : view.contaoExtensions %}
+		<section class="secsuite-card secsuite-card--flush">
+			<div class="secsuite-card__head">
+				<h3 class="secsuite-card__title">{{ extTabs[view.tab] }}</h3>
+				<span class="secsuite-card__hint">{{ packages|length }} {{ c.packages ?? 'packages' }}{% if view.abandoned|length %} · {{ view.abandoned|length }} {{ c.abandonedCount ?? 'abandoned' }}{% endif %}</span>
+			</div>
+			<div class="secsuite-table__scroll">
+				<table class="secsuite-table">
+					<thead><tr><th>{{ c.colPackage ?? 'Package' }}</th><th>{{ c.colVersion ?? 'Version' }}</th><th>{{ c.colType ?? 'Type' }}</th><th>{{ c.colRelation ?? 'Relationship' }}</th><th>{{ c.colStatus ?? 'Status' }}</th></tr></thead>
+					<tbody>
+					{% for p in packages %}
+						<tr>
+							<td><b>{{ p.name }}</b>{% if p.description %}<br><span class="secsuite-muted">{{ p.description }}</span>{% endif %}{% if p.homepage %}<br><a class="secsuite-card__link" href="{{ p.homepage }}" target="_blank" rel="noopener noreferrer">{{ c.homepage ?? 'Homepage' }} {{ i.icon('external') }}</a>{% endif %}</td>
+							<td class="secsuite-mono">{{ p.version }}</td>
+							<td class="secsuite-muted">{{ p.type }}</td>
+							<td class="secsuite-muted">{{ p.direct ? (c.direct ?? 'direct') : (c.transitive ?? 'transitive') }}{{ p.dev ? ' · dev' }}</td>
+							<td>{% if p.abandoned %}<span class="secsuite-badge" data-token="warning">{{ c.abandoned ?? 'abandoned' }}{% if p.replacement %} → {{ p.replacement }}{% endif %}</span>{% else %}<span class="secsuite-muted">·</span>{% endif %}</td>
+						</tr>
+					{% endfor %}
+					{% if packages is empty %}<tr><td colspan="5" class="secsuite-muted">{{ c.noPackages ?? 'None.' }}</td></tr>{% endif %}
+					</tbody>
+				</table>
+			</div>
+			{% if view.tab == 'extensions' %}<p class="secsuite-actions__note">{{ c.extensionsNote ?? 'Contao bundles/modules and packages that require contao/core-bundle. Low-level framework dependencies are listed under Dependencies.' }}</p>{% endif %}
+		</section>
+	{% endif %}
+	{% endif %}
+{% endblock %}

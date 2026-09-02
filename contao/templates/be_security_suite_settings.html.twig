@@ -1,0 +1,151 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — persistent configuration.
+ #
+ # One POST form. Every value is validated server-side against the setting
+ # schema; security-relevant changes are logged and recorded as a security
+ # event. Scheduled scans are shown honestly — the exact command hosting must
+ # run, never a bare "active" claim.
+ #
+ # Context: view (Settings\SettingsView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set s = labels.settingsPage ?? {} %}
+{% set L = s.field ?? {} %}
+{% set G = s.group ?? {} %}
+
+{% macro control(def, view, L) %}
+	{% set key = def.key %}
+	{% set val = view.value(key) %}
+	{% set label = L[key].label ?? key %}
+	{% set hint = L[key].hint ?? '' %}
+	{% if def.type.value == 'bool' %}
+		<label class="secsuite-check">
+			<input type="checkbox" name="{{ key }}" value="1"{{ val ? ' checked' }}>
+			<span><b>{{ label }}</b>{% if hint %}<span class="secsuite-muted">{{ hint }}</span>{% endif %}</span>
+		</label>
+	{% elseif def.type.value == 'enum' %}
+		<label class="secsuite-field">
+			<span class="secsuite-field__label">{{ label }}</span>
+			<select class="secsuite-field__control" name="{{ key }}">
+				{% for opt in def.options %}
+					<option value="{{ opt }}"{{ opt == val ? ' selected' }}>{{ (L[key].option[opt]) ?? opt }}</option>
+				{% endfor %}
+			</select>
+			{% if hint %}<span class="secsuite-field__label secsuite-muted">{{ hint }}</span>{% endif %}
+		</label>
+	{% elseif def.type.value == 'int' %}
+		<label class="secsuite-field">
+			<span class="secsuite-field__label">{{ label }} <span class="secsuite-muted">({{ def.min }}–{{ def.max }})</span></span>
+			<input class="secsuite-field__control" type="number" name="{{ key }}" value="{{ val }}" min="{{ def.min }}" max="{{ def.max }}" step="1">
+			{% if hint %}<span class="secsuite-field__label secsuite-muted">{{ hint }}</span>{% endif %}
+		</label>
+	{% elseif def.type.value == 'paths' %}
+		<label class="secsuite-field secsuite-field--wide">
+			<span class="secsuite-field__label">{{ label }}</span>
+			<textarea class="secsuite-field__control secsuite-mono" name="{{ key }}" rows="3" placeholder="config/custom&#10;templates/site">{{ view.pathLines(key)|join('\n') }}</textarea>
+			<span class="secsuite-field__label secsuite-muted">{{ hint ?: 'One project-relative path per line. "../" traversal and absolute paths are rejected.' }}</span>
+		</label>
+	{% else %}
+		<label class="secsuite-field secsuite-field--wide">
+			<span class="secsuite-field__label">{{ label }}</span>
+			<input class="secsuite-field__control" type="text" name="{{ key }}" value="{{ val }}" maxlength="255">
+			{% if hint %}<span class="secsuite-field__label secsuite-muted">{{ hint }}</span>{% endif %}
+		</label>
+	{% endif %}
+{% endmacro %}
+
+{% import _self as f %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{% if not view.storeAvailable %}
+		<div class="secsuite-callout" data-token="warning">{{ i.icon('severity-warning') }}<div>
+			<b>{{ s.storeUnavailableTitle ?? 'The settings table is not available yet' }}</b>
+			{{ s.storeUnavailableBody ?? 'Run the Contao database migration (contao:migrate) to create tl_secsuite_setting. Until then the coded defaults below are in effect and cannot be changed here.' }}
+		</div></div>
+	{% endif %}
+
+	<form class="secsuite-stack" method="post" action="{{ path('contao_security_suite_settings_save') }}">
+		<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+		{% for groupKey, defs in view.groups %}
+			<input type="hidden" name="__group_{{ groupKey }}" value="1">
+			<section class="secsuite-card" aria-labelledby="secsuite-set-{{ groupKey }}-h">
+				<div class="secsuite-card__head">
+					<h3 class="secsuite-card__title" id="secsuite-set-{{ groupKey }}-h">{{ (G[groupKey].title) ?? groupKey|capitalize }}</h3>
+					{% if G[groupKey].hint is defined %}<span class="secsuite-card__hint">{{ G[groupKey].hint }}</span>{% endif %}
+				</div>
+
+				{% if groupKey == 'scans' %}
+					<div class="secsuite-callout" data-token="info">{{ i.icon('clock') }}<div>
+						<b>{{ s.scheduleTitle ?? 'How scheduled scans run' }}</b>
+						{{ s.scheduleBody ?? 'When enabled, the audit runs from Contao\'s cron framework. That requires Contao cron to be triggered on your server:' }}
+						<pre class="secsuite-cspcode">{{ view.contaoCronCommand }}</pre>
+						{{ s.scheduleDirect ?? 'Or run the audit directly from your own crontab:' }}
+						<pre class="secsuite-cspcode">{{ view.directScanCommand }}</pre>
+						<span class="secsuite-muted">{{ s.scheduleHonest ?? 'The Security Suite cannot verify that cron actually runs — this panel only reflects the configured intent.' }}
+							{{ s.scheduleCurrent ?? 'Current:' }} <b>{{ view.scheduledScansEnabled ? (s.on ?? 'enabled') : (s.off ?? 'disabled') }}{{ view.scheduledScansEnabled ? ', ' ~ view.scanFrequency }}</b></span>
+					</div></div>
+				{% endif %}
+
+				<div class="secsuite-setgroup">
+					{% for def in defs %}
+						{{ f.control(def, view, L) }}
+					{% endfor %}
+				</div>
+			</section>
+		{% endfor %}
+
+		<section class="secsuite-card">
+			<div class="secsuite-actions">
+				<button type="submit" class="secsuite-btn secsuite-btn--primary"{{ not view.storeAvailable ? ' disabled aria-disabled="true"' }}>
+					{{ i.icon('action-report') }} {{ s.save ?? 'Save settings' }}
+				</button>
+			</div>
+			<p class="secsuite-actions__note">{{ s.saveNote ?? 'Values are validated on the server. Out-of-range or invalid values are rejected individually; the rest still save.' }}</p>
+		</section>
+	</form>
+
+	{% if view.changeLog is not empty %}
+		<section class="secsuite-card">
+			<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ s.historyTitle ?? 'Security-relevant change history' }}</h3></div>
+			<div class="secsuite-table__scroll">
+				<table class="secsuite-table">
+					<thead><tr><th>{{ s.colWhen ?? 'When' }}</th><th>{{ s.colSetting ?? 'Setting' }}</th><th>{{ s.colChange ?? 'Change' }}</th><th>{{ s.colActor ?? 'By' }}</th></tr></thead>
+					<tbody>
+					{% for entry in view.changeLog %}
+						<tr>
+							<td class="secsuite-muted">{{ entry.changedAt|date('d.m.Y H:i') }}</td>
+							<td class="secsuite-mono">{{ entry.key }}</td>
+							<td class="secsuite-mono">{{ entry.oldValue ?? '—' }} → {{ entry.newValue ?? '—' }}</td>
+							<td>{{ entry.actor }}</td>
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	{% endif %}
+
+	<div class="secsuite-callout" data-token="info">{{ i.icon('discipline-audit') }}<div>
+		<b>{{ s.effectTitle ?? 'These settings change how the Suite behaves' }}</b>
+		{{ s.effectBody ?? 'Login-intelligence thresholds, event retention, the file scan scope/limits and dependency-advisory checking all read their values from here. A disabled check reports as "disabled", never as "0 issues".' }}
+	</div></div>
+{% endblock %}

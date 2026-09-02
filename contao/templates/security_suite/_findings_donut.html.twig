@@ -1,0 +1,47 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set b = data.findingsBreakdown %}
+{% set names = {'critical': labels.findings.tier.critical ?? 'Critical', 'high': labels.findings.tier.high ?? 'High', 'warning': labels.findings.tier.medium ?? 'Medium', 'low': labels.findings.tier.low ?? 'Low / info'} %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-donut-h">
+	<h3 class="secsuite-card__title" id="secsuite-donut-h">{{ labels.findings.title ?? 'Findings by severity' }}</h3>
+
+	<div class="secsuite-donut">
+		<div class="secsuite-donut__center">
+			<svg class="secsuite-donut__svg" viewBox="0 0 100 100" role="img"
+				aria-label="{{ b.total() }} {{ labels.findings.open ?? 'open findings' }} — {{ b.critical }} {{ names.critical }}, {{ b.high }} {{ names.high }}, {{ b.medium }} {{ names.warning }}, {{ b.low }} {{ names.low }}">
+				<circle class="secsuite-donut__track" cx="50" cy="50" r="42"/>
+				{% for seg in charts.findingsDonut %}
+					{% if seg.value > 0 %}
+						<circle class="secsuite-donut__seg" cx="50" cy="50" r="42" data-token="{{ seg.token }}"
+							stroke-dasharray="{{ seg.dash }} {{ seg.gap }}" stroke-dashoffset="{{ seg.offset }}"/>
+					{% endif %}
+				{% endfor %}
+			</svg>
+			<span class="secsuite-donut__total" aria-hidden="true">
+				<b>{{ b.total() }}</b><span>{{ labels.findings.open ?? 'open findings' }}</span>
+			</span>
+		</div>
+
+		<div class="secsuite-donut__legend">
+			{% for token, count in b.segments() %}
+				<span class="secsuite-donut__row">
+					<span class="secsuite-legend__swatch" data-token="{{ token }}"></span>
+					{{ names[token] }}
+					<b>{{ count }}</b>
+				</span>
+			{% endfor %}
+		</div>
+	</div>
+
+	<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_issues'}) }}">{{ labels.issues.viewAll ?? 'Open all findings' }} {{ i.icon('arrow-right') }}</a>
+</section>

@@ -1,0 +1,48 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set csp = data.csp %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-csp-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-csp-h">{{ labels.csp.title ?? 'Content Security Policy' }}</h3>
+		<a class="secsuite-card__link" href="{{ path('contao_backend', {do: csp.targetModule ?? 'security_suite_csp'}) }}">{{ labels.csp.view ?? 'Configure CSP' }} {{ i.icon('arrow-right') }}</a>
+	</div>
+
+	<div class="secsuite-csp__stats">
+		<span class="secsuite-csp__stat"><b>{{ csp.enabledRoots }} / {{ csp.totalRoots }}</b><span>{{ labels.csp.enabledOn ?? 'Enabled on' }}</span></span>
+		<span class="secsuite-csp__stat"><b>{{ labels.csp.modes[csp.modeKey] ?? csp.modeKey }}</b><span>{{ labels.csp.mode ?? 'Mode' }}</span></span>
+		<span class="secsuite-csp__stat"><b>{{ csp.managedRoots }}</b><span>{{ labels.csp.managedBy ?? 'Managed by Security Suite' }}</span></span>
+	</div>
+
+	{% if csp.roots is not empty %}
+		<div>
+			<p class="secsuite-section-label">{{ labels.csp.perRoot ?? 'Per website root' }}</p>
+			<div class="secsuite-list">
+				{% for r in csp.roots %}
+					{% set token = r.mode == 'enforce' ? 'positive' : (r.mode == 'reportOnly' ? 'warning' : 'neutral') %}
+					<div class="secsuite-rank" data-token="{{ token }}">
+						<span class="secsuite-rank__name secsuite-mono">{{ r.label }}</span>
+						<span class="secsuite-rank__meta">
+							{% if r.managed %}<span class="secsuite-badge secsuite-badge--plain" data-token="info">{{ labels.csp.managedBy ?? 'Managed by Security Suite' }}</span>{% endif %}
+							<span class="secsuite-badge" data-token="{{ token }}">{{ labels.csp.modes[r.mode] ?? r.mode }}</span>
+						</span>
+					</div>
+				{% endfor %}
+			</div>
+		</div>
+	{% endif %}
+
+	<div class="secsuite-callout" data-token="info">
+		{{ i.icon('module-csp') }}
+		<div><b>{{ labels.csp.reporting ?? 'Reporting' }}: {{ labels.csp.reportingDisabled ?? 'Disabled' }}</b>{{ labels.csp.stateNote ?? 'Read from each Contao website root. CSP reporting and logging are intentionally kept disabled by the Security Suite CSP module.' }}</div>
+	</div>
+</section>

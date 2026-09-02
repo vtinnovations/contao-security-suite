@@ -1,0 +1,201 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Files (bounded filesystem audit + integrity baseline).
+ #
+ # Opening this screen never walks the filesystem; it shows the result of the
+ # last audit scan. Establishing / updating the baseline is a confirmed POST.
+ #
+ # Context: view (Files\FileSecurityView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set c = labels.filesPage ?? {} %}
+{% set kinds = {'sensitive_exposure': (c.kindSensitive ?? 'Sensitive exposure'), 'suspicious_file': (c.kindSuspicious ?? 'Suspicious files'), 'mime_mismatch': (c.kindMime ?? 'MIME mismatch'), 'permission': (c.kindPermission ?? 'Permissions')} %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		<span>{{ i.icon('module-files') }} {{ c.scopeNote ?? 'Scope: public, files, config, templates, bundle source and manifests' }}</span>
+		{% if view.lastScanAt %}<span>{{ c.lastScan ?? 'Last file scan' }}: <b>{{ view.lastScanAt|date('d.m.Y H:i') }}</b></span>{% else %}<span><b>{{ c.neverScanned ?? 'No file scan yet' }}</b></span>{% endif %}
+	</div>
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{% if not view.hasScan %}
+		<div class="secsuite-callout" data-token="info">{{ i.icon('severity-info') }}<div>
+			<b>{{ c.noScanTitle ?? 'No file scan has run yet' }}</b>
+			{{ c.noScanBody ?? 'Run a Security Suite audit scan (Dashboard → Run audit scan, or the CLI command). The filesystem audit is part of it. This screen then shows the results.' }}
+		</div></div>
+	{% else %}
+		{% set scan = view.lastScan %}
+
+		{# ---- summary ---- #}
+		<section class="secsuite-card secsuite-card--flush">
+			<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.summaryTitle ?? 'File security summary' }}</h3></div>
+			<div class="secsuite-card__body">
+				<div class="secsuite-kpis">
+					<div class="secsuite-kpi" data-token="neutral"><span class="secsuite-kpi__label">{{ c.filesScanned ?? 'Files scanned' }}</span><span class="secsuite-kpi__value">{{ scan.filesScanned }}</span></div>
+					{% for kind, label in kinds %}
+						<div class="secsuite-kpi" data-token="{{ view.findingCount(kind) > 0 ? 'warning' : 'positive' }}">
+							<span class="secsuite-kpi__label">{{ label }}</span>
+							<span class="secsuite-kpi__value">{{ view.findingCount(kind) }}</span>
+						</div>
+					{% endfor %}
+					<div class="secsuite-kpi" data-token="{{ scan.changes|length > 0 ? 'warning' : 'positive' }}"><span class="secsuite-kpi__label">{{ c.integrityChanges ?? 'Integrity changes' }}</span><span class="secsuite-kpi__value">{{ scan.changes|length }}</span></div>
+				</div>
+				{% if scan.truncated %}<p class="secsuite-actions__note" data-token="warning">{{ c.truncated ?? 'The scan hit its file-count limit; results may be partial.' }}</p>{% endif %}
+				{% if scan.unreadable > 0 %}<p class="secsuite-actions__note">{{ (c.unreadable ?? '%d entries were unreadable and skipped.')|format(scan.unreadable) }}</p>{% endif %}
+			</div>
+		</section>
+
+		{# ---- findings ---- #}
+		<form class="secsuite-filters" method="get" action="{{ path('contao_backend') }}">
+			<input type="hidden" name="do" value="{{ moduleKey }}">
+			<div class="secsuite-filters__row">
+				<label class="secsuite-field"><span class="secsuite-field__label">{{ c.filter ?? 'Show' }}</span>
+					<select class="secsuite-field__control" name="filter" onchange="this.form.submit()">
+						<option value="all"{{ view.filter == 'all' ? ' selected' }}>{{ c.filterAll ?? 'All findings' }}</option>
+						{% for kind, label in kinds %}<option value="{{ kind }}"{{ view.filter == kind ? ' selected' }}>{{ label }}</option>{% endfor %}
+					</select>
+				</label>
+			</div>
+		</form>
+
+		<section class="secsuite-card" aria-labelledby="secsuite-files-findings-h">
+			<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-files-findings-h">{{ c.findingsTitle ?? 'Findings' }}</h3></div>
+			{% if view.findings is empty %}
+				{% include "@Contao/security_suite/_empty.html.twig" with {emptyTitle: (c.findingsEmpty ?? 'No file security findings for this filter.')} only %}
+			{% else %}
+				{% set fa = fileActions|default({}) %}
+				<div class="secsuite-table__scroll">
+					<table class="secsuite-table">
+						<thead><tr><th>{{ c.colSeverity ?? 'Severity' }}</th><th>{{ c.colType ?? 'Type' }}</th><th>{{ c.colPath ?? 'Path' }}</th><th>{{ c.colDetail ?? 'Detail' }}</th><th>{{ c.colAction ?? 'Action' }}</th></tr></thead>
+						<tbody>
+						{% for f in view.findings %}
+							<tr>
+								<td>{{ ui.severityBadge(f.severity, labels, true) }}</td>
+								<td>{{ kinds[f.kind] ?? f.kind }}</td>
+								<td class="secsuite-mono">{{ f.path }}{% if f.httpAccessible is same as(true) %} <span class="secsuite-badge" data-token="critical">{{ c.httpReachable ?? 'HTTP-reachable' }}</span>{% endif %}</td>
+								<td>{{ f.detail }}</td>
+								<td class="secsuite-fileactions">
+									{% if f.kind == 'sensitive_exposure' and fa[f.path] is defined and fa[f.path] %}
+										<form method="post" action="{{ path('contao_security_suite_file_action', {action: 'quarantine'}) }}" data-secsuite-bulk-form>
+											<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+											<input type="hidden" name="path" value="{{ f.path }}">
+											<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary"
+												data-secsuite-confirm="{{ (c.secureConfirm ?? 'Move %s out of the web root and into the Security Suite quarantine area? It can be restored from there.')|format(f.path) }}"
+												data-secsuite-confirm-title="{{ c.secureTitle ?? 'Move file out of the web root' }}"
+												data-secsuite-confirm-label="{{ labels.remediation.label.moveFile ?? 'Move outside public directory' }}"
+												data-secsuite-confirm-tone="warning"
+												title="{{ labels.remediation.label.secureFile ?? 'Secure file' }}">
+												{{ i.icon('discipline-protect') }} {{ labels.remediation.label.secureFile ?? 'Secure file' }}
+											</button>
+										</form>
+										<form method="post" action="{{ path('contao_security_suite_file_action', {action: 'delete'}) }}" data-secsuite-bulk-form>
+											<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+											<input type="hidden" name="path" value="{{ f.path }}">
+											<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--danger"
+												data-secsuite-confirm="{{ (c.deleteConfirm ?? 'Permanently delete %s? It is classified as: %s.')|format(f.path, f.detail) }}"
+												data-secsuite-confirm-title="{{ labels.remediation.label.deleteFile ?? 'Delete file' }}"
+												data-secsuite-confirm-label="{{ labels.remediation.label.deleteFile ?? 'Delete file' }}"
+												data-secsuite-confirm-warning="{{ c.deleteWarn ?? 'This permanently removes the file. It cannot be undone.' }}"
+												data-secsuite-confirm-tone="warning"
+												title="{{ labels.remediation.label.deleteFile ?? 'Delete file' }}">
+												{{ i.icon('severity-warning') }} {{ labels.remediation.label.deleteFile ?? 'Delete file' }}
+											</button>
+										</form>
+									{% elseif f.kind == 'sensitive_exposure' %}
+										<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: 'security_suite_issues', category: 'file_security', status: 'open'}) }}">
+											{{ i.icon('arrow-right') }} {{ c.actionGuided ?? 'Review' }}
+										</a>
+									{% else %}
+										<span class="secsuite-muted">—</span>
+									{% endif %}
+								</td>
+							</tr>
+						{% endfor %}
+						</tbody>
+					</table>
+				</div>
+			{% endif %}
+		</section>
+
+		{# ---- integrity baseline ---- #}
+		<section class="secsuite-card">
+			<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.baselineTitle ?? 'File integrity baseline' }}</h3></div>
+			<dl class="secsuite-deflist">
+				<div><dt>{{ c.baselineStatus ?? 'Status' }}</dt><dd>
+					{% if view.baselineEstablished %}<span class="secsuite-badge" data-token="positive">{{ c.baselineEstablished ?? 'Established' }}</span>{% else %}<span class="secsuite-badge" data-token="neutral">{{ c.baselineNone ?? 'Not established' }}</span>{% endif %}
+				</dd></div>
+				{% if view.baselineEstablished %}
+					<div><dt>{{ c.baselineFiles ?? 'Baselined files' }}</dt><dd>{{ view.baselineFileCount }}</dd></div>
+					<div><dt>{{ c.baselineDate ?? 'Established / updated' }}</dt><dd>{{ view.baselineAt ? view.baselineAt|date('d.m.Y H:i') : '—' }}</dd></div>
+				{% endif %}
+			</dl>
+			<form method="post" action="{{ path('contao_security_suite_files_baseline', {action: view.baselineEstablished ? 'update' : 'establish'}) }}">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn secsuite-btn--primary" data-secsuite-confirm="{{ view.baselineEstablished ? (c.updateConfirm ?? 'Replace the file integrity baseline with the current filesystem state?') : (c.establishConfirm ?? 'Establish the file integrity baseline from the current filesystem state?') }}">
+						{{ i.icon('action-scan') }} {{ view.baselineEstablished ? (c.updateBaseline ?? 'Update baseline') : (c.establishBaseline ?? 'Establish baseline') }}
+					</button>
+				</div>
+				<p class="secsuite-actions__note">{{ c.baselineNote ?? 'Records a SHA-256 hash, size and modification time per application file — never file contents. Do this only when you trust the current state (e.g. straight after a deployment).' }}</p>
+			</form>
+		</section>
+
+		{% if scan.changes is not empty %}
+			<section class="secsuite-card">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.changesTitle ?? 'Changes vs. baseline' }}</h3></div>
+				<div class="secsuite-table__scroll">
+					<table class="secsuite-table">
+						<thead><tr><th>{{ c.colChange ?? 'Change' }}</th><th>{{ c.colPath ?? 'Path' }}</th><th>{{ c.colClass ?? 'Class' }}</th><th>{{ c.colMtime ?? 'Filesystem modification time' }}</th></tr></thead>
+						<tbody>
+						{% for ch in scan.changes %}
+							<tr>
+								<td><span class="secsuite-badge" data-token="{{ {'added':'info','changed':'warning','removed':'high'}[ch.type] ?? 'neutral' }}">{{ (c.change[ch.type]) ?? ch.type }}</span></td>
+								<td class="secsuite-mono">{{ ch.path }}</td>
+								<td class="secsuite-muted">{{ ch.classification }}</td>
+								<td class="secsuite-muted">{{ ch.modifiedAt ? ch.modifiedAt|date('d.m.Y H:i') : '—' }}</td>
+							</tr>
+						{% endfor %}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		{% endif %}
+
+		{% if view.recentChanges is not empty %}
+			<section class="secsuite-card">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.recentTitle ?? 'Recently modified application files (7 days)' }}</h3></div>
+				<div class="secsuite-table__scroll">
+					<table class="secsuite-table">
+						<thead><tr><th>{{ c.colPath ?? 'Path' }}</th><th>{{ c.colClass ?? 'Class' }}</th><th>{{ c.colMtime ?? 'Filesystem modification time' }}</th></tr></thead>
+						<tbody>
+						{% for r in view.recentChanges %}
+							<tr><td class="secsuite-mono">{{ r.path }}</td><td class="secsuite-muted">{{ r.classification }}</td><td class="secsuite-muted">{{ r.modifiedAt|date('d.m.Y H:i') }}</td></tr>
+						{% endfor %}
+						</tbody>
+					</table>
+				</div>
+				<p class="secsuite-actions__note">{{ c.recentNote ?? 'This is the filesystem modification time only — it is not an attribution.' }}</p>
+			</section>
+		{% endif %}
+	{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Reusable empty / positive state.
+ # Context: emptyTitle, emptyBody, emptyIcon (default: severity-healthy), emptyTone (default: positive)
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+<div class="secsuite-empty">
+	<span class="secsuite-empty__icon" data-token="{{ emptyTone|default('positive') }}">
+		{{ i.icon(emptyIcon|default('severity-healthy')) }}
+	</span>
+	<b>{{ emptyTitle }}</b>
+	{% if emptyBody is defined and emptyBody %}<span>{{ emptyBody }}</span>{% endif %}
+</div>

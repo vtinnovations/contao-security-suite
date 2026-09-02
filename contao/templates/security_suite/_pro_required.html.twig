@@ -1,0 +1,41 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — reusable "Pro required" component.
+ #
+ # One partial, used by the locked-module screen and anywhere else a Pro-only
+ # capability needs a restrained explanation. It never links out to a sales page:
+ # the only action is "open Contao Settings", where the licence is entered.
+ #
+ # Context:
+ #   licence       $GLOBALS['TL_LANG']['MSC']['securitySuite']['licence']
+ #   featureName   string   what the reader was trying to open
+ #   statusLabel   string   the current licence status, already translated
+ #   settingsUrl   string|null   backend URL of Contao → Settings
+ #   compact       bool     smaller variant for inline use (default false)
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+<div class="secsuite-pro{{ compact|default(false) ? ' secsuite-pro--compact' }}" role="note">
+	<span class="secsuite-pro__icon" data-token="warn">{{ i.icon('lock') }}</span>
+	<div class="secsuite-pro__body">
+		<b>{{ licence.proRequiredTitle ?? 'Contao Security Suite Pro' }}</b>
+		<p>{{ (licence.proRequiredBody ?? '“%s” is part of Contao Security Suite Pro. This installation is currently using the Free edition — the Security Dashboard and its analysis stay available, but this section, remediation and the other tabs need Pro.')|format(featureName) }}</p>
+		<p class="secsuite-pro__where">
+			{{ licence.enterHere ?? 'Enter a Pro licence at' }}
+			{% if settingsUrl %}
+				<a href="{{ settingsUrl }}">{{ licence.openContaoSettings ?? 'Contao → Settings → V-T.ONE Licence management' }}</a>.
+			{% else %}
+				<b>{{ licence.openContaoSettings ?? 'Contao → Settings → V-T.ONE Licence management' }}</b>.
+			{% endif %}
+		</p>
+		{% if statusLabel is defined and statusLabel %}
+			<p class="secsuite-pro__status">{{ licence.currentStatus ?? 'Current status' }}: <b>{{ statusLabel }}</b></p>
+		{% endif %}
+	</div>
+</div>

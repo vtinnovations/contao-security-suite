@@ -1,0 +1,148 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — one finding in the Security Issues list.
+ #
+ # Context:
+ #   f             Persistence\FindingRecord
+ #   detail        Issues\FindingDetailView|null   (only for the finding named by ?finding=)
+ #   labels        MSC.securitySuite
+ #   moduleKey     'security_suite_issues'
+ #   baseParams    current filter query to preserve on links / action redirects
+ #   categoryLabel display label for f.category
+ #   open          bool  render the row expanded
+ #   rowHint       {class, fixable, labelKey, assistUrl, assistLabelKey}|null  (#20)
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set p = labels.issuesPage %}
+{% set rl = labels.remediation %}
+{% set hint = rowHint|default(null) %}
+{% set isOpen = f.status.value in ['open', 'remediation_pending'] %}
+
+<details class="secsuite-issue" data-token="{{ f.severity.token }}"{{ open ? ' open' }}>
+	<summary class="secsuite-issue__summary">
+		<span class="secsuite-issue__badges">
+			{{ ui.severityBadge(f.severity, labels) }}
+			<span class="secsuite-badge" data-token="{{ f.status.token }}">{{ labels.filters.statuses[f.status.value] ?? f.status.value }}</span>
+			{% if isOpen and hint and hint.fixable %}
+				<span class="secsuite-badge" data-token="positive">{{ i.icon('discipline-protect') }} {{ rl.rowFixable }}</span>
+			{% elseif detail and detail.remediation and detail.remediation.class.value != 'none' %}
+				<span class="secsuite-badge" data-token="{{ detail.remediation.class.token }}">{{ labels.remediation.class[detail.remediation.class.value] ?? detail.remediation.class.value }}</span>
+			{% endif %}
+		</span>
+		<span class="secsuite-issue__headline">
+			<span class="secsuite-issue__title">{{ f.title }}</span>
+			<span class="secsuite-issue__sub">
+				{{ categoryLabel }}
+				· {{ p.col.lastDetected }} {{ f.lastDetected|date('d.m.Y H:i') }}
+			</span>
+		</span>
+		<span class="secsuite-issue__chevron">{{ i.icon('arrow-right') }}</span>
+	</summary>
+
+	<div class="secsuite-issue__body">
+		{# ---- one-click Fix bar (#20): the action the administrator most likely wants, at the top ---- #}
+		{% if isOpen and hint %}
+			{% if hint.fixable %}
+				<form class="secsuite-issue__fixbar" method="post" action="{{ path('contao_security_suite_remediation_finding', {id: f.id, op: 'fix'}) }}"
+					data-secsuite-bulk-form>
+					<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+					{% for k, v in baseParams %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+					<span>{{ i.icon('discipline-protect') }} {{ rl.rowFixReady }}</span>
+					<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary"
+						{% if hint.class == 'auto_confirm' %}data-secsuite-confirm="{{ rl.dialog.singleConfirm }}" data-secsuite-confirm-label="{{ rl.label.fixAutomatically }}"{% endif %}>
+						{{ rl.label[hint.labelKey] ?? rl.label.fixAutomatically }}
+					</button>
+				</form>
+			{% elseif f.checkKey == 'authentication.backend_2fa' %}
+				<div class="secsuite-issue__fixbar" data-token="info">
+					<span>{{ i.icon('module-users') }} {{ rl.twoFactorBar }}</span>
+					<a class="secsuite-btn secsuite-btn--sm" href="{{ hint.assistUrl ?? '/contao?do=user' }}">{{ i.icon('arrow-right') }} {{ rl.label.configureTwoFactor }}</a>
+				</div>
+			{% elseif hint.class in ['assisted', 'manual'] and hint.assistUrl %}
+				<div class="secsuite-issue__fixbar" data-token="info">
+					<span>{{ i.icon('discipline-audit') }} {{ rl.rowGuided }}</span>
+					<a class="secsuite-btn secsuite-btn--sm" href="{{ hint.assistUrl }}">
+						{{ i.icon('arrow-right') }} {{ (hint.assistLabelKey and rl.label[hint.assistLabelKey] is defined) ? rl.label[hint.assistLabelKey] : rl.label.openInstructions }}
+					</a>
+				</div>
+			{% endif %}
+		{% endif %}
+
+		{% if f.riskAcceptedUntil and detail and detail.riskAcceptanceLapsed %}
+			<div class="secsuite-callout" data-token="high">
+				{{ i.icon('severity-high') }}
+				<div><b>{{ p.detail.lapsedTitle }}</b>{{ p.detail.lapsedBody }}</div>
+			</div>
+		{% endif %}
+
+		<p class="secsuite-issue__explain">{{ f.summary }}</p>
+
+		<dl class="secsuite-deflist">
+			<div><dt>{{ p.detail.check }}</dt><dd class="secsuite-mono">{{ f.checkKey }}</dd></div>
+			{% if f.affectedComponent %}<div><dt>{{ p.detail.affected }}</dt><dd class="secsuite-mono">{{ f.affectedComponent }}</dd></div>{% endif %}
+			<div><dt>{{ p.detail.firstDetected }}</dt><dd>{{ f.firstDetected|date('d.m.Y H:i') }}</dd></div>
+			<div><dt>{{ p.detail.lastDetected }}</dt><dd>{{ f.lastDetected|date('d.m.Y H:i') }}</dd></div>
+			{% if f.resolvedAt %}<div><dt>{{ p.detail.resolvedAt }}</dt><dd>{{ f.resolvedAt|date('d.m.Y H:i') }}</dd></div>{% endif %}
+			<div><dt>{{ p.detail.remediation }}</dt><dd>{{ p.remediationType[f.remediationType.value] ?? f.remediationType.value }}</dd></div>
+			{% if f.scoreWeight > 0 %}<div><dt>{{ p.detail.scoreWeight }}</dt><dd>{{ p.detail.weightPoints|format(f.scoreWeight) }}</dd></div>{% endif %}
+			{% if f.status.value == 'risk_accepted' %}
+				<div><dt>{{ p.detail.riskBy }}</dt><dd>{{ f.statusActor ?? '—' }}</dd></div>
+				{% if f.riskAcceptedUntil %}<div><dt>{{ p.detail.riskUntil }}</dt><dd>{{ f.riskAcceptedUntil|date('d.m.Y') }}</dd></div>{% endif %}
+				{% if f.statusReason %}<div><dt>{{ p.detail.reason }}</dt><dd>{{ f.statusReason }}</dd></div>{% endif %}
+			{% elseif f.status.value == 'ignored' %}
+				<div><dt>{{ p.detail.ignoredBy }}</dt><dd>{{ f.statusActor ?? '—' }}</dd></div>
+				{% if f.statusReason %}<div><dt>{{ p.detail.reason }}</dt><dd>{{ f.statusReason }}</dd></div>{% endif %}
+			{% endif %}
+		</dl>
+
+		<div class="secsuite-callout" data-token="info">
+			{{ i.icon('discipline-audit') }}
+			<div><b>{{ p.detail.recommendedAction }}</b>{{ p.recommendedAction[detail ? detail.recommendedActionKey : f.remediationType.value] ?? p.recommendedAction.manual }}</div>
+		</div>
+
+		{% if f.evidence is not empty %}
+			<div>
+				<p class="secsuite-section-label">{{ i.icon('discipline-audit') }} {{ p.detail.evidence }}</p>
+				<ul class="secsuite-evidence">
+					{% for e in f.evidence %}<li>{{ e }}</li>{% endfor %}
+				</ul>
+			</div>
+		{% endif %}
+
+		{% if detail %}
+			<div>
+				<p class="secsuite-section-label">{{ i.icon('module-events') }} {{ p.detail.history }}</p>
+				<ol class="secsuite-history">
+					{% for h in detail.history %}
+						<li data-token="{{ h.action.token }}">
+							<span class="secsuite-history__dot"></span>
+							<span class="secsuite-history__when">{{ h.createdAt|date('d.m.Y H:i') }}</span>
+							<span class="secsuite-history__what">
+								{{ p.historyAction[h.action.labelKey] ?? h.action.value }}
+								{%- if h.actor %} · {{ h.actor }}{% endif -%}
+								{%- if h.reason %} — {{ h.reason }}{% endif -%}
+							</span>
+						</li>
+					{% endfor %}
+				</ol>
+			</div>
+		{% else %}
+			<a class="secsuite-card__link" href="{{ path('contao_backend', baseParams|merge({do: moduleKey, finding: f.id})) }}#finding-{{ f.id }}">
+				{{ p.detail.history }} {{ i.icon('arrow-right') }}
+			</a>
+		{% endif %}
+
+		{% include "@Contao/security_suite/_issue_actions.html.twig" with {
+			f: f, labels: labels, baseParams: baseParams,
+			remediation: detail ? detail.remediation : null
+		} only %}
+	</div>
+</details>

@@ -1,0 +1,112 @@
+{
+    "name": "vtinnovations/contao-security-suite",
+    "description": "Contao-native security monitoring, auditing and hardening suite with a modern backend security console.",
+    "version": "dev-main",
+    "type": "contao-bundle",
+    "license": "proprietary",
+    "keywords": [
+        "contao",
+        "contao-bundle",
+        "security",
+        "security-dashboard",
+        "monitoring",
+        "auditing",
+        "hardening",
+        "csp",
+        "login-security"
+    ],
+    "homepage": "https://www.v-t.one",
+    "authors": [
+        {
+            "name": "V&T Innovations Team",
+            "homepage": "https://www.v-t.one",
+            "role": "Developer"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/vtinnovations/contao-security-suite/issues",
+        "source": "https://github.com/vtinnovations/contao-security-suite"
+    },
+    "require": {
+        "php": "^8.1",
+        "contao/core-bundle": "^5.3",
+        "doctrine/dbal": "^3.6 || ^4.0",
+        "psr/log": "^3.0",
+        "scheb/2fa-bundle": "^6.0 || ^7.0 || ^8.0",
+        "symfony/config": "^6.4 || ^7.0",
+        "symfony/console": "^6.4 || ^7.0",
+        "symfony/dependency-injection": "^6.4 || ^7.0",
+        "symfony/event-dispatcher": "^6.4 || ^7.0",
+        "symfony/http-client-contracts": "^3.0",
+        "symfony/http-foundation": "^6.4 || ^7.0",
+        "symfony/http-kernel": "^6.4 || ^7.0",
+        "symfony/process": "^6.4 || ^7.0",
+        "symfony/routing": "^6.4 || ^7.0",
+        "symfony/security-bundle": "^6.4 || ^7.0",
+        "symfony/security-core": "^6.4 || ^7.0",
+        "symfony/security-http": "^6.4 || ^7.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5",
+        "symfony/yaml": "^6.4 || ^7.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Vtinnovations\\ContaoSecuritySuite\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Vtinnovations\\ContaoSecuritySuite\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "contao-components/installer": true,
+            "contao/manager-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "scripts": {
+        "test": "@test:all",
+        "test:unit": "phpunit --testsuite unit",
+        "test:integration": "phpunit --testsuite integration",
+        "test:all": [
+            "@test:unit",
+            "@test:integration"
+        ],
+        "lint": [
+            "@lint:php",
+            "@lint:config",
+            "@lint:twig"
+        ],
+        "lint:php": "find src contao tests tools -type f -name '*.php' -print0 | xargs -0 -n1 php -l",
+        "lint:config": "@php tools/validate-config.php",
+        "lint:twig": "@php tools/render-check.php",
+        "security": [
+            "@composer validate --strict",
+            "@composer audit"
+        ],
+        "release:check": "@php tools/check-release-material.php"
+    },
+    "scripts-descriptions": {
+        "test": "Runs the unit and integration suites.",
+        "lint": "Validates PHP syntax and configuration resources.",
+        "security": "Validates package metadata and audits dependencies for known advisories."
+    },
+    "archive": {
+        "exclude": [
+            "/.github",
+            "/tests",
+            "/tools",
+            "/docs",
+            "/phpunit.xml.dist",
+            "/.gitignore"
+        ]
+    },
+    "extra": {
+        "contao-manager-plugin": "Vtinnovations\\ContaoSecuritySuite\\ContaoManager\\Plugin"
+    }
+}

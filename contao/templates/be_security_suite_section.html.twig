@@ -1,0 +1,48 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — shared overview screen for a section that is not built
+ # yet. Extends the suite shell (tabs + header). It honestly describes what the
+ # section will do and which conceptual class (Monitor / Audit / Protect) it
+ # belongs to, with no fake functionality.
+ #
+ # Context (see also _shell.html.twig): moduleKey, icon, discipline, meta, labels
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% block body %}
+	<div class="secsuite-lede">
+		<section class="secsuite-card secsuite-card--spacious">
+			<div class="secsuite-empty secsuite-empty--start">
+				<span class="secsuite-empty__icon" data-token="info">{{ i.icon(icon) }}</span>
+				<div>
+					<b>{{ labels.sections.plannedTitle ?? 'Planned for a later stage' }}</b>
+					<span>{{ meta.detail ?? (labels.sections.plannedBody ?? 'The dashboard already surfaces a preview of this area. Full functionality will appear here in a later stage.') }}</span>
+				</div>
+			</div>
+
+			<div class="secsuite-callout" data-token="info">
+				{{ i.icon('discipline-' ~ discipline) }}
+				<div><b>{{ labels.discipline.name[discipline] ?? discipline }}</b>{{ labels.discipline.hint[discipline] ?? '' }}</div>
+			</div>
+		</section>
+
+		{% if meta.capabilities is defined and meta.capabilities %}
+			<section class="secsuite-card">
+				<p class="secsuite-section-label">{{ i.icon('discipline-audit') }} {{ labels.sections.whatItWillDo ?? 'What this section will do' }}</p>
+				<ul class="secsuite-featurelist">
+					{% for c in meta.capabilities %}
+						<li>{{ i.icon('severity-success') }} <span>{{ c }}</span></li>
+					{% endfor %}
+				</ul>
+			</section>
+		{% endif %}
+	</div>
+{% endblock %}

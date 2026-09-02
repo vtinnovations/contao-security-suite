@@ -1,0 +1,36 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-timeline-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-timeline-h">{{ labels.timeline.title ?? 'Security timeline' }}</h3>
+		<span class="secsuite-card__hint">{{ labels.timeline.hint ?? 'Logins, configuration, extensions, scans and suspicious traffic combined' }}</span>
+	</div>
+
+	{% if data.timeline is empty %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {
+			emptyTitle: labels.timeline.emptyTitle ?? 'No security events yet',
+			emptyBody: labels.timeline.emptyBody ?? 'Login activity, audit scans and finding changes appear here as they are recorded.'
+		} only %}
+	{% else %}
+	<div class="secsuite-timeline">
+		{% for e in data.timeline %}
+			<div class="secsuite-timeline__item" data-token="{{ e.severity.token }}">
+				<span class="secsuite-timeline__dot"></span>
+				<span class="secsuite-timeline__when">{{ e.timestamp|date('d.m.Y H:i') }} · {{ labels.discipline.name[e.discipline().value] ?? e.discipline().value }}</span>
+				<div class="secsuite-timeline__title">{{ e.title }}</div>
+				{% if e.detail %}<div class="secsuite-timeline__detail">{{ e.detail }}{% if e.username %} · {{ e.username }}{% endif %}{% if e.ip %} · {{ e.ip }}{% endif %}</div>{% endif %}
+			</div>
+		{% endfor %}
+	</div>
+	{% endif %}
+</section>

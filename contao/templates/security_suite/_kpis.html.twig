@@ -1,0 +1,51 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+<section class="secsuite-card secsuite-card--flush" aria-labelledby="secsuite-kpi-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-kpi-h">{{ labels.kpi.title ?? 'At a glance' }}</h3>
+		<span class="secsuite-card__hint">{{ labels.kpi.hint ?? 'Key indicators for posture and activity' }}</span>
+	</div>
+
+	{# Dashboard components deep-link into the implemented modules with server-side
+	   filter parameters the target screen validates (see FindingCriteria). #}
+	{% set kpiParams = {
+		'criticalFindings': {severity: 'critical'},
+		'highFindings': {severity: 'high'},
+		'openFindings': {status: 'open'}
+	} %}
+
+	<div class="secsuite-card__body">
+		<div class="secsuite-kpis">
+		{% for kpi in data.kpis %}
+			{% set invert = kpi.id in ['criticalFindings', 'highFindings', 'openFindings', 'failedLogins24h', 'failedLogins7d', 'events24h'] %}
+			{% set tag = kpi.targetModule ? 'a' : 'div' %}
+			<{{ tag }} class="secsuite-kpi{{ not kpi.monitored ? ' secsuite-kpi--muted' }}" data-token="{{ kpi.monitored ? kpi.severity.token : 'neutral' }}"
+				{% if kpi.targetModule %}href="{{ path('contao_backend', (kpiParams[kpi.id] ?? {})|merge({do: kpi.targetModule})) }}"{% endif %}>
+				<span class="secsuite-kpi__label">
+					{{ i.icon(kpi.discipline.icon) }}
+					{{ labels.kpi.label[kpi.id] ?? kpi.id }}
+				</span>
+				<span class="secsuite-kpi__value">{{ kpi.value }}</span>
+				<span class="secsuite-kpi__foot">
+					{% if kpi.monitored %}
+						{% if kpi.delta is not null %}{{ ui.delta(kpi.delta, labels, invert) }}{% endif %}
+						{% if kpi.captionKey %}<span>{{ labels.kpi.caption[kpi.captionKey] ?? kpi.captionKey }}</span>{% endif %}
+					{% else %}
+						<span>{{ labels.kpi.caption.notMonitored ?? 'Not monitored yet' }}</span>
+					{% endif %}
+				</span>
+			</{{ tag }}>
+		{% endfor %}
+		</div>
+	</div>
+</section>

@@ -1,0 +1,50 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set trend = charts.scoreTrend %}
+{% set series = data.scoreTrend %}
+{% set points = series.points|length %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-trend-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-trend-h">{{ labels.trend.title ?? 'Security score trend' }}</h3>
+		<span class="secsuite-card__hint">{{ labels.trend.window ?? 'From recorded audits' }}</span>
+	</div>
+
+	{% if points < 2 %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {
+			emptyIcon: 'trend-flat',
+			emptyTone: 'info',
+			emptyTitle: labels.trend.emptyTitle ?? 'Not enough history yet',
+			emptyBody: (points == 1)
+				? (labels.trend.oneScan ?? 'One audit has been recorded. Run more audits to see whether the score is improving or regressing.')
+				: (labels.trend.noScans ?? 'Once a few audits have run, their scores are plotted here.')
+		} only %}
+	{% else %}
+		{% set change = series.delta() %}
+		<div style="display:flex; align-items:baseline; gap:10px">
+			<span style="font-size:26px; font-weight:700; font-variant-numeric:tabular-nums">{{ trend.last }}</span>
+			{{ ui.delta(change, labels) }}
+			<span class="secsuite-card__hint">{{ labels.trend.from ?? 'from' }} {{ trend.first }} · {{ points }} {{ labels.trend.audits ?? 'audits' }}</span>
+		</div>
+
+		<div class="secsuite-chart" data-token="{{ change >= 0 ? 'positive' : 'high' }}">
+			<svg viewBox="0 0 {{ trend.width }} {{ trend.height }}" role="img"
+				aria-label="{{ labels.trend.title ?? 'Security score trend' }}: {{ trend.min }} to {{ trend.max }}, currently {{ trend.last }}">
+				<path class="secsuite-chart__area" style="fill:var(--tok)" d="{{ trend.area }}"/>
+				<polyline class="secsuite-chart__line" style="stroke:var(--tok)" points="{{ trend.points }}"/>
+			</svg>
+		</div>
+
+		<p class="secsuite-card__hint">{{ labels.trend.note ?? 'Plotted from the score of each completed audit scan.' }}</p>
+	{% endif %}
+</section>

@@ -1,0 +1,68 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — one row in the Events monitor.
+ #
+ # Context: e (Persistence\EventRecord), detail (Events\EventDetailView|null),
+ #          labels, moduleKey, baseParams, open (bool)
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set d = labels.eventsPage.detail %}
+
+<details class="secsuite-eventrow" data-token="{{ e.severity.token }}"{{ open ? ' open' }}>
+	<summary class="secsuite-eventrow__summary">
+		<span class="secsuite-eventrow__time">{{ e.lastSeen|date('d.m. H:i') }}</span>
+		<span class="secsuite-eventrow__icon">{{ i.icon(e.type.icon) }}</span>
+		<span class="secsuite-eventrow__main">
+			<span class="secsuite-eventrow__title">{{ e.title }}</span>
+			<span class="secsuite-eventrow__tags">
+				<span class="secsuite-badge" data-token="{{ e.severity.token }}">{{ labels.severity[e.severity.value] ?? e.severity.value }}</span>
+				<span class="secsuite-chip">{{ labels.eventsPage.family[e.type.family] ?? e.type.family }}</span>
+				{% if e.username %}<span class="secsuite-chip secsuite-mono">{{ e.username }}</span>{% endif %}
+				{% if e.ip %}<span class="secsuite-chip secsuite-mono">{{ e.ip }}</span>{% endif %}
+				{% if e.occurrences > 1 %}<span class="secsuite-chip">×{{ e.occurrences }}</span>{% endif %}
+			</span>
+		</span>
+		<span class="secsuite-eventrow__chevron">{{ i.icon('arrow-right') }}</span>
+	</summary>
+
+	<div class="secsuite-eventrow__body">
+		<dl class="secsuite-deflist">
+			<div><dt>{{ d.time }}</dt><dd>{{ e.lastSeen|date('d.m.Y H:i:s') }}</dd></div>
+			{% if e.occurrences > 1 %}
+				<div><dt>{{ d.firstSeen }}</dt><dd>{{ e.firstSeen|date('d.m.Y H:i') }}</dd></div>
+				<div><dt>{{ d.occurrences }}</dt><dd>{{ e.occurrences }}</dd></div>
+			{% endif %}
+			<div><dt>{{ d.type }}</dt><dd class="secsuite-mono">{{ e.type.value }}</dd></div>
+			<div><dt>{{ d.family }}</dt><dd>{{ labels.eventsPage.family[e.type.family] ?? e.type.family }}</dd></div>
+			<div><dt>{{ d.severity }}</dt><dd>{{ labels.severity[e.severity.value] ?? e.severity.value }}</dd></div>
+			<div><dt>{{ d.outcome }}</dt><dd>{{ e.outcome }}</dd></div>
+			<div><dt>{{ d.source }}</dt><dd class="secsuite-mono">{{ e.source }}</dd></div>
+			{% if e.username %}
+				<div><dt>{{ d.username }}</dt><dd class="secsuite-mono">{{ e.username }}</dd></div>
+				<div><dt>{{ d.userExists }}</dt><dd>{{ e.targetExists ? d.yes : d.no }}</dd></div>
+				{% if e.targetExists %}<div><dt>{{ d.isAdmin }}</dt><dd>{{ e.targetIsAdmin ? d.yes : d.no }}</dd></div>{% endif %}
+			{% endif %}
+			{% if e.ip %}<div><dt>{{ d.ip }}</dt><dd class="secsuite-mono">{{ e.ip }}</dd></div>{% endif %}
+			{% if e.userAgent %}<div><dt>{{ d.userAgent }}</dt><dd class="secsuite-mono secsuite-break">{{ e.userAgent }}</dd></div>{% endif %}
+		</dl>
+
+		{% set meta = detail ? detail.safeMetadata : {} %}
+		{% if meta is not empty %}
+			<div>
+				<p class="secsuite-section-label">{{ d.metadata }}</p>
+				<dl class="secsuite-deflist">
+					{% for k, v in meta %}<div><dt class="secsuite-mono">{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}
+				</dl>
+			</div>
+		{% elseif not detail %}
+			<a class="secsuite-card__link" href="{{ path('contao_backend', baseParams|merge({do: moduleKey, event: e.id})) }}#event-{{ e.id }}">{{ d.metadata }} {{ i.icon('arrow-right') }}</a>
+		{% endif %}
+	</div>
+</details>

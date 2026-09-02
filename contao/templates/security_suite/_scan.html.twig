@@ -1,0 +1,53 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+
+{% set scan = data.scan %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-scan-h">
+	<h3 class="secsuite-card__title" id="secsuite-scan-h">{{ labels.scan.title ?? 'Audit scan status' }}</h3>
+
+	{% if not scan.hasRun %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {
+			emptyIcon: 'action-scan',
+			emptyTone: 'info',
+			emptyTitle: labels.scan.emptyTitle ?? 'No audit has run yet',
+			emptyBody: labels.scan.emptyBody ?? 'Run the first security audit to establish a baseline. It only reads configuration — nothing is changed.'
+		} only %}
+	{% else %}
+		<div>
+			<div class="secsuite-card__hint">{{ labels.scan.lastScan ?? 'Last audit' }}{% if scan.triggeredBy %} ({{ labels.scan.trigger[scan.triggeredBy] ?? scan.triggeredBy }}){% endif %}</div>
+			<div style="font-size:15px; font-weight:650">{{ scan.lastRun|date('d.m.Y H:i') }}</div>
+		</div>
+
+		<div class="secsuite-scan__grid">
+			<span class="secsuite-scan__cell"><b>{{ scan.totalChecks }}</b><span>{{ labels.scan.checks ?? 'checks' }}</span></span>
+			<span class="secsuite-scan__cell" data-token="positive"><b style="color:var(--tok)">{{ scan.passed }}</b><span>{{ labels.scan.passed ?? 'passed' }}</span></span>
+			<span class="secsuite-scan__cell" data-token="warning"><b style="color:var(--tok)">{{ scan.warnings }}</b><span>{{ labels.scan.warnings ?? 'warnings' }}</span></span>
+			<span class="secsuite-scan__cell" data-token="high"><b style="color:var(--tok)">{{ scan.high }}</b><span>{{ labels.severity.high ?? 'high' }}</span></span>
+			<span class="secsuite-scan__cell" data-token="critical"><b style="color:var(--tok)">{{ scan.critical }}</b><span>{{ labels.severity.critical ?? 'critical' }}</span></span>
+		</div>
+
+		{% if scan.durationMs is not null %}
+			<div class="secsuite-card__hint">{{ labels.scan.duration ?? 'Completed in' }} {{ scan.durationMs }} ms{% if scan.score is not null %} · {{ labels.scan.score ?? 'Score' }} {{ scan.score }}/100{% endif %}</div>
+		{% endif %}
+	{% endif %}
+
+	<div>
+		<div class="secsuite-actions">
+			<form method="post" action="{{ path('contao_security_suite_scan_run') }}" style="display:contents">
+				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+				<button type="submit" class="secsuite-btn secsuite-btn--primary">{{ i.icon('action-scan') }} {{ labels.actions.runScan ?? 'Run audit scan' }}</button>
+			</form>
+			<a class="secsuite-btn" href="{{ path('contao_backend', {do: 'security_suite_reports'}) }}">{{ i.icon('action-report') }} {{ labels.actions.viewReport ?? 'View report' }}</a>
+		</div>
+		<p class="secsuite-actions__note">{{ labels.scan.auditOnlyNote ?? 'This audit is read-only: it inspects configuration and records findings, and never changes CSP, HSTS, users or server settings.' }}</p>
+	</div>
+</section>

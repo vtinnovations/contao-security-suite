@@ -1,0 +1,194 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Content Security Policy configuration.
+ #
+ # A safe, user-friendly layer over Contao's native per-website-root CSP. The
+ # compiled policy is written into tl_page.csp (enforced; reporting and logging
+ # stay disabled); nonces for inline scripts are handled by Contao itself.
+ #
+ # Context: view (Csp\CspScreenView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_forms.html.twig" as form %}
+
+{% set c = labels.cspPage %}
+{% set root = view.selectedRoot %}
+{% set actionBase = root ? path('contao_backend') : '' %}
+
+{% block page_meta %}
+	{% if root %}
+		<div class="secsuite-pagehead__meta">
+			<span>{{ i.icon('module-csp') }} {{ root.label }}</span>
+			<span>{{ c.status.csp }}: <b>{{ view.isEnabled ? c.status.enabled : c.status.disabled }}</b></span>
+			{% if view.isEnabled %}<span>{{ c.status.mode }}: <b>{{ root.cspReportOnly ? c.status.reportOnly : c.status.enforced }}</b></span>{% endif %}
+			<span>{{ c.status.reporting }}: <b>{{ c.status.off }}</b></span>
+		</div>
+	{% endif %}
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+	{% if sectionKey is defined and sectionKey %}
+		{% include "@Contao/security_suite/_section_issues.html.twig" with {
+			counts: sectionCounts|default(null), plan: sectionPlan|default(null),
+			sectionKey: sectionKey, planCategory: sectionPlanCategory|default(null), labels: labels
+		} only %}
+	{% endif %}
+	{% if not view.hasRoots %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'module-csp', emptyTone: 'info', emptyTitle: c.noRootsTitle, emptyBody: c.noRootsBody} only %}
+	{% else %}
+
+	{# ---- website root selector ---- #}
+	<form class="secsuite-filters" method="get" action="{{ path('contao_backend') }}" data-secsuite-csp-selector>
+		<input type="hidden" name="do" value="{{ moduleKey }}">
+		<div class="secsuite-filters__row">
+			<label class="secsuite-field">
+				<span class="secsuite-field__label">{{ c.selector.label }}</span>
+				<select class="secsuite-field__control" name="site" data-secsuite-csp-site>
+					{% for r in view.roots %}
+						<option value="{{ r.id }}"{{ root and r.id == root.id ? ' selected' }}>
+							{{ r.label }}{{ r.language ? ' · ' ~ r.language }} · #{{ r.id }}
+						</option>
+					{% endfor %}
+				</select>
+			</label>
+			<div class="secsuite-field">
+				<span class="secsuite-field__label">&nbsp;</span>
+				<button type="submit" class="secsuite-btn secsuite-btn--sm">{{ i.icon('arrow-right') }} {{ c.selector.label }}</button>
+			</div>
+		</div>
+		<p class="secsuite-actions__note">{{ c.selector.hint }}</p>
+	</form>
+
+	{% if root %}
+		{# ---- status ---- #}
+		<section class="secsuite-card" aria-labelledby="secsuite-csp-status-h">
+			<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-csp-status-h">{{ c.status.title }}</h3></div>
+			<dl class="secsuite-deflist">
+				<div><dt>{{ c.status.csp }}</dt><dd><span class="secsuite-badge" data-token="{{ view.isEnabled ? 'positive' : 'neutral' }}">{{ view.isEnabled ? c.status.enabled : c.status.disabled }}</span></dd></div>
+				<div><dt>{{ c.status.mode }}</dt><dd>{{ root.cspReportOnly ? c.status.reportOnly : c.status.enforced }}</dd></div>
+				<div><dt>{{ c.status.reporting }}</dt><dd>{{ root.cspReportLog ? c.status.enabled : c.status.off }}</dd></div>
+				<div><dt>{{ c.status.logging }}</dt><dd>{{ root.cspReportLog ? c.status.enabled : c.status.off }}</dd></div>
+				<div><dt>{{ c.status.siteRoot }}</dt><dd class="secsuite-mono">{{ root.domainLabel }} · #{{ root.id }}</dd></div>
+				<div><dt>{{ c.status.presets }}</dt><dd>{{ c.status.presetsSelected|format(view.selectedPresetCount) }}</dd></div>
+				<div><dt>{{ c.status.customRules }}</dt><dd>{{ view.config.hasCustomRules ? c.status.present : c.status.none }}</dd></div>
+				<div><dt>{{ c.status.managed }}</dt><dd>{{ view.isManaged ? c.status.yes : c.status.notManaged }}</dd></div>
+			</dl>
+		</section>
+
+		{# ---- warnings ---- #}
+		{% if view.hasUnmanagedNativePolicy %}
+			<div class="secsuite-callout" data-token="warning">
+				{{ i.icon('severity-warning') }}
+				<div>
+					<b>{{ c.warnings.existingTitle }}</b>{{ c.warnings.existingBody }}
+					<pre class="secsuite-cspcode" style="margin-top:8px">{{ root.csp }}</pre>
+				</div>
+			</div>
+		{% endif %}
+		{% if view.hasDrift %}
+			<div class="secsuite-callout" data-token="warning">{{ i.icon('severity-warning') }}<div><b>{{ c.warnings.driftTitle }}</b>{{ c.warnings.driftBody }}</div></div>
+		{% endif %}
+		{% if view.reportingEnabledConflict %}
+			<div class="secsuite-callout" data-token="high">{{ i.icon('severity-high') }}<div><b>{{ c.warnings.reportingConflictTitle }}</b>{{ c.warnings.reportingConflictBody }}</div></div>
+		{% endif %}
+		{% if view.inlineStyleAttributesBlocked %}
+			<div class="secsuite-callout" data-token="info">{{ i.icon('severity-info') }}<div><b>{{ c.warnings.inlineStyleBlockedTitle }}</b>{{ c.warnings.inlineStyleBlockedBody }}</div></div>
+		{% elseif view.inlineStyleAttributeFallbackActive %}
+			<div class="secsuite-callout" data-token="warning">{{ i.icon('severity-warning') }}<div><b>{{ c.warnings.inlineStyleFallbackTitle }}</b>{{ c.warnings.inlineStyleFallbackBody }}</div></div>
+		{% elseif view.inlineStyleAttributeGranularActive %}
+			<div class="secsuite-callout" data-token="positive">{{ i.icon('severity-success') }}<div><b>{{ c.warnings.inlineStyleGranularTitle }}</b>{{ c.warnings.inlineStyleGranularBody }}</div></div>
+		{% endif %}
+		<div class="secsuite-callout" data-token="info">{{ i.icon('module-csp') }}<div><b>{{ c.warnings.headerConflictTitle }}</b>{{ c.warnings.headerConflictBody }}</div></div>
+
+		{# ---- editor form ---- #}
+		<form method="post" action="{{ path('contao_security_suite_csp_action', {site: root.id, action: 'save'}) }}" data-secsuite-csp-form>
+			<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+
+			{% include "@Contao/security_suite/_csp_presets.html.twig" with {view: view, labels: labels} only %}
+
+			<div class="secsuite-card">
+				<details class="secsuite-advanced"{{ view.config.hasCustomRules or not view.config.includeBaseline or view.config.allowUnsafeInlineScript ? ' open' }}>
+					<summary class="secsuite-card__title">{{ c.advanced.title }}</summary>
+					<p class="secsuite-card__hint">{{ c.advanced.hint }}</p>
+
+					<label class="secsuite-field">
+						<span class="secsuite-field__label">{{ c.advanced.customRulesLabel }}</span>
+						<textarea class="secsuite-field__control secsuite-mono" name="customRules" rows="5" placeholder="{{ c.advanced.customRulesPlaceholder }}">{{ view.config.customRules }}</textarea>
+					</label>
+
+					<label class="secsuite-check">
+						<input type="checkbox" name="baseline"{{ view.config.includeBaseline ? ' checked' }}>
+						<span><b>{{ c.advanced.baselineLabel }}</b><span class="secsuite-muted">{{ c.advanced.baselineHint }}</span></span>
+					</label>
+					<label class="secsuite-check">
+						<input type="checkbox" name="allowUnsafeInlineScript"{{ view.config.allowUnsafeInlineScript ? ' checked' }}>
+						<span><b>{{ c.advanced.unsafeInlineScriptLabel }}</b><span class="secsuite-muted">{{ c.advanced.unsafeInlineScriptHint }}</span></span>
+					</label>
+					<label class="secsuite-check">
+						<input type="checkbox" name="allowUnsafeInlineStyle"{{ view.config.allowUnsafeInlineStyle ? ' checked' }}>
+						<span><b>{{ c.advanced.unsafeInlineStyleLabel }}</b><span class="secsuite-muted">{{ c.advanced.unsafeInlineStyleHint }}</span></span>
+					</label>
+
+					{% if view.hasUnmanagedNativePolicy %}
+						<label class="secsuite-check">
+							<input type="checkbox" name="preserveExisting">
+							<span><b>{{ c.warnings.existingImport }}</b></span>
+						</label>
+						<input type="hidden" name="preservedPolicy" value="{{ root.csp }}">
+					{% endif %}
+				</details>
+			</div>
+
+			{% include "@Contao/security_suite/_csp_preview.html.twig" with {build: view.build, labels: labels} only %}
+
+			<div class="secsuite-card">
+				<div class="secsuite-actions">
+					<button type="submit" class="secsuite-btn">{{ i.icon('action-report') }} {{ c.actions.save }}</button>
+					<button type="submit"
+						class="secsuite-btn secsuite-btn--primary"
+						formaction="{{ path('contao_security_suite_csp_action', {site: root.id, action: 'apply'}) }}"
+						data-secsuite-confirm="{{ c.actions.applyConfirm }}"
+						{{ view.build.isValid ? '' : ' disabled aria-disabled="true"' }}>
+						{{ i.icon('module-csp') }} {{ c.actions.apply }}
+					</button>
+				</div>
+				<p class="secsuite-actions__note">{{ c.actions.applyHint }}</p>
+				<p class="secsuite-actions__note">{{ c.actions.auditNote }}</p>
+			</div>
+		</form>
+
+		{# ---- disable / restore ---- #}
+		<section class="secsuite-card">
+			<div class="secsuite-actions">
+				{% if view.isEnabled %}
+					<form method="post" action="{{ path('contao_security_suite_csp_action', {site: root.id, action: 'disable'}) }}" style="display:contents">
+						<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+						<button type="submit" class="secsuite-btn" data-secsuite-confirm="{{ c.actions.disableConfirm }}">{{ c.actions.disable }}</button>
+					</form>
+				{% endif %}
+				{% if view.canRestore %}
+					<form method="post" action="{{ path('contao_security_suite_csp_action', {site: root.id, action: 'restore'}) }}" style="display:contents">
+						<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+						<button type="submit" class="secsuite-btn" data-secsuite-confirm="{{ c.actions.restoreConfirm }}">{{ i.icon('action-scan') }} {{ c.actions.restore }}</button>
+					</form>
+				{% else %}
+					<span class="secsuite-btn" aria-disabled="true">{{ c.actions.noBackup }}</span>
+				{% endif %}
+			</div>
+			<p class="secsuite-actions__note">{{ c.actions.disableHint }} · {{ c.actions.restoreHint }}</p>
+			<p class="secsuite-actions__note">{{ c.nativeNote }}</p>
+		</section>
+	{% endif %}
+	{% endif %}
+{% endblock %}

@@ -1,0 +1,73 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+{% set ring = charts.scoreRing %}
+{% set rating = data.score.rating() %}
+{% set delta = data.score.delta() %}
+{% set token = rating ? rating.token : 'neutral' %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-score-h">
+	<h3 class="secsuite-card__title" id="secsuite-score-h">{{ labels.score.title ?? 'Overall security score' }}</h3>
+
+	{% if data.score.total is null %}
+		{% include "@Contao/security_suite/_empty.html.twig" with {
+			emptyIcon: 'action-scan',
+			emptyTone: 'info',
+			emptyTitle: labels.score.emptyTitle ?? 'No score yet',
+			emptyBody: labels.score.emptyBody ?? 'Run the first security audit to establish a baseline score from the currently implemented checks.'
+		} only %}
+	{% else %}
+		<div class="secsuite-score">
+			<div class="secsuite-ring" data-token="{{ token }}">
+				<svg viewBox="0 0 120 120" role="img" aria-label="{{ data.score.total }} {{ labels.score.outOf ?? 'out of' }} 100">
+					<circle class="secsuite-ring__track" cx="60" cy="60" r="52"/>
+					<circle class="secsuite-ring__value" cx="60" cy="60" r="52" stroke-dasharray="{{ ring.dash }} {{ ring.gap }}" stroke-dashoffset="0"/>
+				</svg>
+				<span class="secsuite-ring__label" aria-hidden="true">
+					<span class="secsuite-ring__number">{{ data.score.total }}</span>
+					<span class="secsuite-ring__max">/ 100</span>
+				</span>
+			</div>
+
+			<div class="secsuite-score__body">
+				<span class="secsuite-score__rating" data-token="{{ token }}">
+					{{ i.icon(token == 'positive' ? 'severity-success' : 'severity-warning') }}
+					{{ labels.score.ratings[rating.value] ?? rating.value|capitalize }}
+				</span>
+				<div class="secsuite-score__meta">
+					<span>{{ labels.score.sinceLast ?? 'Since previous audit' }}: {{ ui.delta(delta, labels) }}</span>
+					{% if data.score.lastScan %}<span>{{ i.icon('clock') }} {{ data.score.lastScan|date('d.m.Y H:i') }}</span>{% endif %}
+				</div>
+				<p class="secsuite-card__hint" style="margin-top:10px">
+					{{ labels.score.basedOn ?? 'Based on the' }} {{ data.score.checkCount }} {{ labels.score.checksImplemented ?? 'security checks implemented so far — not full product coverage. Each finding below carries its own point weight.' }}
+				</p>
+			</div>
+		</div>
+	{% endif %}
+
+	{% if data.hasCriticalAttention() %}
+		<div class="secsuite-callout" data-token="critical" role="alert">
+			{{ i.icon('severity-critical') }}
+			<div>
+				<b>{{ labels.score.attentionTitle ?? 'Critical findings need attention' }}</b>
+				{{ data.attentionCount() }} {{ labels.score.openIssues ?? 'open findings, at least one critical.' }}
+				<a class="secsuite-card__link" href="{{ path('contao_backend', {do: 'security_suite_issues'}) }}">{{ labels.issues.viewAll ?? 'Review findings' }} {{ i.icon('arrow-right') }}</a>
+			</div>
+		</div>
+	{% elseif data.score.total is not null %}
+		<div class="secsuite-callout" data-token="positive" role="note">
+			{{ i.icon('severity-healthy') }}
+			<div><b>{{ labels.score.noCriticalTitle ?? 'No critical findings' }}</b>
+			{{ labels.score.noCriticalBody ?? 'No critical findings were detected by the currently enabled security checks.' }}</div>
+		</div>
+	{% endif %}
+</section>

@@ -1,0 +1,177 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Security Issues.
+ #
+ # A real operational interface over the persisted finding store (the same store
+ # the dashboard reads). Server-side filtered / sorted / paginated. State
+ # changes go through FindingActionController (POST + token + permission).
+ #
+ # Context: view (Issues\FindingListView), labels, moduleKey, tabs, pageTitle
+ #}
+{% extends "@Contao/security_suite/_shell.html.twig" %}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_forms.html.twig" as form %}
+
+{% set p = labels.issuesPage %}
+{% set c = view.criteria %}
+{% set base = c.toQuery %}
+
+{% set catLabels = {} %}
+{% for opt in view.categoryOptions %}
+	{% set catLabels = catLabels|merge({(opt.value): (labels.breakdown.categories[opt.labelKey] ?? opt.value)}) %}
+{% endfor %}
+
+{% block page_meta %}
+	<div class="secsuite-pagehead__meta">
+		{% if view.monitoringSince %}<span>{{ i.icon('clock') }} {{ labels.dashboard.monitoringSince }} {{ view.monitoringSince|date('d.m.Y') }}</span>{% endif %}
+		<span>{{ view.page.total }} {{ p.countLabel }}</span>
+		{% if view.remediation and view.remediation.autoFixable > 0 %}
+			<span>{{ i.icon('discipline-protect') }} {{ labels.remediation.kpi.autoFixable|format(view.remediation.autoFixable) }}</span>
+		{% endif %}
+	</div>
+{% endblock %}
+
+{% block page_actions %}
+	<div class="secsuite-pagehead__actions">
+		{% if view.remediation and view.remediation.autoFixable > 0 and not view.plan %}
+			{% set rs = remediationSummary|default(null) %}
+			{% set fixAllPayload = {
+				url: path('contao_security_suite_remediation_bulk', {scope: 'global'}),
+				token: contao.request_token,
+				scope: 'global',
+				title: labels.remediation.dialog.confirmTitle,
+				intro: labels.remediation.dialog.globalIntro|format(view.remediation.autoFixable),
+				fixHead: labels.remediation.dialog.willFix,
+				manualHead: labels.remediation.dialog.needsPerson,
+				fix: rs ? rs.fixTitles : [],
+				manual: rs ? rs.manualTitles : [],
+				review: rs ? rs.reviewTitles|default([]) : [],
+				reviewHead: labels.remediation.dialog.reviewHead,
+				confirmLabel: labels.remediation.dialog.fixCount|format(view.remediation.autoFixable),
+				warning: labels.remediation.dialog.globalWarning
+			} %}
+			<a class="secsuite-btn secsuite-btn--primary" href="{{ path('contao_backend', base|merge({do: moduleKey, remediate: 'plan'})) }}"
+				data-secsuite-fixall="{{ fixAllPayload|json_encode }}">
+				{{ i.icon('discipline-protect') }} {{ labels.remediation.fixAllFixable }} ({{ view.remediation.autoFixable }})
+			</a>
+		{% endif %}
+		<form method="post" action="{{ path('contao_security_suite_scan_run') }}" style="display:contents">
+			<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+			<button type="submit" class="secsuite-btn">{{ i.icon('action-scan') }} {{ p.runScan }}</button>
+		</form>
+	</div>
+{% endblock %}
+
+{% block body %}
+	{% if remediationResult is defined and remediationResult %}
+		{% include "@Contao/security_suite/_remediation_result.html.twig" with { result: remediationResult, labels: labels } only %}
+	{% endif %}
+
+	{% if view.plan %}
+		{% include "@Contao/security_suite/_remediation_plan.html.twig" with {
+			plan: view.plan, labels: labels, moduleKey: moduleKey, baseParams: base
+		} only %}
+	{% endif %}
+
+	{# ---- shared counts (same source as the dashboard) ---- #}
+	<div class="secsuite-statstrip">
+		{% set stats = [
+			{k: 'critical', v: view.stats.critical, token: 'critical', q: {status: 'open', severity: 'critical'}},
+			{k: 'high', v: view.stats.high, token: 'high', q: {status: 'open', severity: 'high'}},
+			{k: 'medium', v: view.stats.medium, token: 'warning', q: {status: 'open', severity: 'medium'}},
+			{k: 'low', v: view.stats.low, token: 'info', q: {status: 'open', severity: 'low'}},
+			{k: 'open', v: view.stats.open, token: 'warning', q: {status: 'open'}},
+			{k: 'resolved', v: view.stats.resolved, token: 'positive', q: {status: 'resolved'}},
+			{k: 'riskAccepted', v: view.stats.riskAccepted, token: 'neutral', q: {status: 'risk_accepted'}}
+		] %}
+		{% for s in stats %}
+			<a class="secsuite-stat" data-token="{{ s.token }}" href="{{ path('contao_backend', s.q|merge({do: moduleKey})) }}">
+				<span class="secsuite-stat__value">{{ s.v }}</span>
+				<span class="secsuite-stat__label">{{ p.stat[s.k] }}</span>
+			</a>
+		{% endfor %}
+	</div>
+
+	{# ---- deep-linked finding detail (shown standalone so it is reachable
+	       whatever its current status / page) ---- #}
+	{% if view.detail %}
+		<section class="secsuite-card" id="finding-{{ view.detail.finding.id }}">
+			<div class="secsuite-card__head">
+				<h3 class="secsuite-card__title">{{ p.detail.title }}</h3>
+				<a class="secsuite-card__link" href="{{ path('contao_backend', base|merge({do: moduleKey})) }}">{{ p.detail.close }}</a>
+			</div>
+			{% include "@Contao/security_suite/_issue_row.html.twig" with {
+				f: view.detail.finding, detail: view.detail, labels: labels, moduleKey: moduleKey,
+				baseParams: base, categoryLabel: catLabels[view.detail.finding.category] ?? view.detail.finding.category, open: true,
+				rowHint: view.rowRemediation[view.detail.finding.id] ?? null
+			} only %}
+		</section>
+	{% endif %}
+
+	{# ---- filters ---- #}
+	<form class="secsuite-filters" method="get" action="{{ path('contao_backend') }}">
+		<input type="hidden" name="do" value="{{ moduleKey }}">
+		<div class="secsuite-filters__row">
+			{{ form.select('status', labels.filters.status, labels.filters.statuses, c.status) }}
+			{{ form.select('severity', labels.filters.severity, labels.filters.severities, c.severity, labels.filters.all) }}
+			{% if catLabels is not empty %}
+				{{ form.select('category', labels.filters.category, catLabels, c.category, labels.filters.all) }}
+			{% endif %}
+			{{ form.select('sort', labels.filters.sort, labels.filters.sortOptions, c.sort) }}
+			{{ form.text('search', labels.filters.search, c.search, labels.filters.searchIssuesPlaceholder) }}
+		</div>
+		<div class="secsuite-filters__actions">
+			<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary">{{ labels.filters.apply }}</button>
+			<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: moduleKey}) }}">{{ labels.filters.reset }}</a>
+		</div>
+	</form>
+
+	{# ---- list ---- #}
+	<section class="secsuite-card secsuite-card--flush">
+		<div class="secsuite-card__body">
+		{% if view.page.isEmpty %}
+			{% if view.hasAnyFindings %}
+				{% include "@Contao/security_suite/_empty.html.twig" with {
+					emptyIcon: 'discipline-audit', emptyTone: 'info',
+					emptyTitle: p.emptyFiltered,
+					emptyBody: null
+				} only %}
+				<p style="text-align:center"><a class="secsuite-card__link" href="{{ path('contao_backend', {do: moduleKey}) }}">{{ p.clearFilters }}</a></p>
+			{% else %}
+				{% include "@Contao/security_suite/_empty.html.twig" with {
+					emptyIcon: 'severity-healthy', emptyTone: 'positive',
+					emptyTitle: p.emptyTitle, emptyBody: p.emptyBody
+				} only %}
+			{% endif %}
+		{% else %}
+			<div class="secsuite-issues" id="finding-list">
+				{% set detailId = view.detail ? view.detail.finding.id : null %}
+				{% for f in view.page.items|filter(f => f.id != detailId) %}
+					{% include "@Contao/security_suite/_issue_row.html.twig" with {
+						f: f,
+						detail: null,
+						labels: labels,
+						moduleKey: moduleKey,
+						baseParams: base,
+						categoryLabel: catLabels[f.category] ?? f.category,
+						open: false,
+						rowHint: view.rowRemediation[f.id] ?? null
+					} only %}
+				{% endfor %}
+			</div>
+
+			<div class="secsuite-card__foot">
+				<span class="secsuite-card__hint">{{ p.showing|format(view.page.firstIndex, view.page.lastIndex, view.page.total) }}</span>
+				{% include "@Contao/security_suite/_pagination.html.twig" with {page: view.page, moduleKey: moduleKey, baseParams: base, labels: labels} only %}
+			</div>
+		{% endif %}
+		</div>
+	</section>
+{% endblock %}

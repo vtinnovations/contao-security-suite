@@ -1,0 +1,43 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+#}
+
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% import "@Contao/security_suite/_ui.html.twig" as ui %}
+
+<section class="secsuite-card" aria-labelledby="secsuite-controls-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-controls-h">{{ labels.controls.title ?? 'Security controls' }}</h3>
+		<span class="secsuite-card__hint">{{ labels.controls.hint ?? 'Current state of key protections' }}</span>
+	</div>
+
+	<div class="secsuite-controls">
+		{% for c in data.controls %}
+			{% set tag = c.targetModule ? 'a' : 'div' %}
+			<{{ tag }} class="secsuite-control" data-token="{{ c.status.token }}"
+				{% if c.targetModule %}href="{{ path('contao_backend', {do: c.targetModule}) }}"{% endif %}>
+				<span class="secsuite-control__name">{{ i.icon(c.discipline.icon) }}{{ labels.controls.name[c.nameKey] ?? c.nameKey }}</span>
+				<span class="secsuite-control__state">
+					{%- if c.stateKey == 'findingOpen' -%}
+						{{ (labels.controls.state.findingOpen ?? '%s finding open')|format(labels.severity[c.stateArgs.0] ?? c.stateArgs.0) }}
+					{%- elseif c.stateKey and labels.controls.state[c.stateKey] is defined -%}
+						{{ labels.controls.state[c.stateKey]|format(...c.stateArgs) }}
+					{%- else -%}
+						{{ c.state }}
+					{%- endif -%}
+				</span>
+				<span class="secsuite-control__foot">
+					<span class="secsuite-badge" data-token="{{ c.status.token }}">{{ i.icon(c.status.icon) }}{{ labels.controls.status[c.status.value] ?? c.status.value }}</span>
+					{% if c.score is not null %}<span class="secsuite-bar__value">{{ c.score }}</span>{% endif %}
+				</span>
+			</{{ tag }}>
+		{% endfor %}
+	</div>
+
+	<p class="secsuite-card__hint">{{ labels.controls.note ?? 'A control being monitored or audited does not mean it is enforced. Enforcement lands in later stages.' }}</p>
+</section>
