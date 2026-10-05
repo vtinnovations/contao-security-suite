@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Vtinnovations\ContaoSecuritySuite\Settings;
 
+use Vtinnovations\ContaoSecuritySuite\Protection\SensitivePathHardeningService;
+
 /**
  * Read-only view-model builder for the Settings screen.
  */
@@ -24,6 +26,7 @@ final class SettingsOverview
         private readonly SettingsChangeLog $changeLog,
         private readonly SettingsRepository $repository,
         private readonly string $projectDir,
+        private readonly ?SensitivePathHardeningService $hardening = null,
     ) {
     }
 
@@ -33,13 +36,35 @@ final class SettingsOverview
 
         return new SettingsView(
             groups: $this->schema->byGroup(),
-            values: $this->settings->all(),
+            // Secret settings are intentionally reduced to a configured flag at
+            // the presentation boundary. Runtime services read the decrypted
+            // value directly from SecuritySuiteSettings; Twig never receives it.
+            values: $this->displayValues(),
             changeLog: $this->changeLog->recent(20),
             scheduledScansEnabled: $this->settings->scheduledScansEnabled(),
             scanFrequency: $this->settings->scanFrequency(),
             contaoCronCommand: $console.' contao:cron',
             directScanCommand: $console.' security-suite:scan',
             storeAvailable: $this->repository->isAvailable(),
+            apacheHardeningSnippet: $this->settings->serverGuidanceEnabled() ? ($this->hardening?->apacheSnippet() ?? '') : '',
+            nginxHardeningSnippet: $this->settings->serverGuidanceEnabled() ? ($this->hardening?->nginxSnippet() ?? '') : '',
+            hardeningLimitation: $this->settings->serverGuidanceEnabled() ? ($this->hardening?->limitation() ?? '') : '',
         );
+    }
+
+    /** @return array<string, mixed> */
+    private function displayValues(): array
+    {
+        $values = $this->settings->all();
+
+        foreach ($this->schema->definitions() as $definition) {
+            if (SettingType::Secret !== $definition->type) {
+                continue;
+            }
+
+            $values[$definition->key] = '' !== (string) ($values[$definition->key] ?? '');
+        }
+
+        return $values;
     }
 }

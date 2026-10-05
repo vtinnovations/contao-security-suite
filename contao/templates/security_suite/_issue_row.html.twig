@@ -66,12 +66,11 @@
 					<span>{{ i.icon('module-users') }} {{ rl.twoFactorBar }}</span>
 					<a class="secsuite-btn secsuite-btn--sm" href="{{ hint.assistUrl ?? '/contao?do=user' }}">{{ i.icon('arrow-right') }} {{ rl.label.configureTwoFactor }}</a>
 				</div>
-			{% elseif hint.class in ['assisted', 'manual'] and hint.assistUrl %}
+			{% elseif hint.assistUrl %}
+				{% set rowLabel = (hint.labelKey and rl.label[hint.labelKey] is defined) ? rl.label[hint.labelKey] : ((hint.assistLabelKey and rl.label[hint.assistLabelKey] is defined) ? rl.label[hint.assistLabelKey] : rl.label.openInstructions) %}
 				<div class="secsuite-issue__fixbar" data-token="info">
-					<span>{{ i.icon('discipline-audit') }} {{ rl.rowGuided }}</span>
-					<a class="secsuite-btn secsuite-btn--sm" href="{{ hint.assistUrl }}">
-						{{ i.icon('arrow-right') }} {{ (hint.assistLabelKey and rl.label[hint.assistLabelKey] is defined) ? rl.label[hint.assistLabelKey] : rl.label.openInstructions }}
-					</a>
+					<span>{{ i.icon('discipline-audit') }} {{ hint.class in ['auto_safe', 'auto_confirm'] ? rl.rowReview : rl.rowGuided }}</span>
+					<a class="secsuite-btn secsuite-btn--sm" href="{{ hint.assistUrl }}">{{ i.icon('arrow-right') }} {{ rowLabel }}</a>
 				</div>
 			{% endif %}
 		{% endif %}

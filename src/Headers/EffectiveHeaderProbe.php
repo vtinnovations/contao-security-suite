@@ -16,6 +16,7 @@ namespace Vtinnovations\ContaoSecuritySuite\Headers;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Vtinnovations\ContaoSecuritySuite\Csp\SiteRoot;
+use Vtinnovations\ContaoSecuritySuite\Site\PublicHostPolicy;
 
 /**
  * Fetches the real frontend HTTP response for a website root and records which
@@ -31,12 +32,14 @@ final class EffectiveHeaderProbe
     public function __construct(
         private readonly ?HttpClientInterface $httpClient = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?PublicHostPolicy $hostPolicy = null,
     ) {
     }
 
     public function probe(SiteRoot $root): ObservedHeaders
     {
-        $url = $this->url($root);
+        $host = ($this->hostPolicy ?? new PublicHostPolicy())->normalize($root->dns);
+        $url = null !== $host ? 'https://'.$host.'/' : null;
 
         if (null === $url) {
             return ObservedHeaders::unavailable('', 'The website root has no domain configured, so its live response cannot be fetched.');
@@ -46,7 +49,7 @@ final class EffectiveHeaderProbe
             return ObservedHeaders::unavailable($url, 'No HTTP client is available in this environment.');
         }
 
-        if ($this->looksLocal($root->dns)) {
+        if (($this->hostPolicy ?? new PublicHostPolicy())->isLocal((string) $host)) {
             return ObservedHeaders::unavailable($url, 'The host looks like a local / development domain and was not contacted.');
         }
 
@@ -82,38 +85,4 @@ final class EffectiveHeaderProbe
         );
     }
 
-    private function url(SiteRoot $root): ?string
-    {
-        $dns = trim($root->dns);
-
-        if ('' === $dns) {
-            return null;
-        }
-
-        // useSSL is not on SiteRoot; assume https for a real public host — the
-        // HTTPS/HSTS posture is audited separately by the dedicated checks.
-        return 'https://'.$dns.'/';
-    }
-
-    private function looksLocal(string $host): bool
-    {
-        $host = strtolower(trim($host));
-
-        if ('' === $host || 'localhost' === $host) {
-            return true;
-        }
-
-        foreach (['.local', '.test', '.localhost', '.internal', '.example', '.invalid'] as $suffix) {
-            if (str_ends_with($host, $suffix)) {
-                return true;
-            }
-        }
-
-        // A private / reserved IP literal is never a routable public host.
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return !filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
-        }
-
-        return false;
-    }
 }

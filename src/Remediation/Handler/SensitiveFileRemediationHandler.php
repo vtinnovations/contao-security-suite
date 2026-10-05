@@ -20,7 +20,7 @@ use Vtinnovations\ContaoSecuritySuite\Files\FileSecurityScanner;
 use Vtinnovations\ContaoSecuritySuite\Persistence\FindingRecord;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationApplication;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationEligibility;
-use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationHandler;
+use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationPreview;
 
 /**
@@ -36,12 +36,14 @@ use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationPreview;
  *
  * Rollback moves the files back from quarantine.
  */
-final class SensitiveFileRemediationHandler implements RemediationHandler
+final class SensitiveFileRemediationHandler extends AbstractRemediationHandler
 {
     public function __construct(
         private readonly FileSecurityScanner $scanner,
         private readonly FileRemediationService $files,
+        ?RemediationText $text = null,
     ) {
+        $this->useText($text);
     }
 
     public function key(): string
@@ -71,13 +73,14 @@ final class SensitiveFileRemediationHandler implements RemediationHandler
         return new RemediationPreview(
             class: RemediationClass::AutoConfirm,
             currentState: [] === $targets
-                ? 'There is no exposed file the Security Suite can move automatically. Handle the remaining files from the Files screen.'
-                : \sprintf('%d sensitive file(s) are inside the web root: %s', \count($targets), implode(', ', $targets)),
-            proposedState: \sprintf('Move %d file(s) into var/%s/ (outside every document root, not served over HTTP). The originals are kept there so the move can be undone.', \count($targets), 'contao_security_suite/quarantine'),
-            whyItHelps: 'A backup, archive, dump or key that is reachable over HTTP is a direct disclosure of source, data or credentials. Moving it out of the web root removes the exposure immediately.',
-            compatibilityImpact: 'Low for backups, archives, dumps and editor swap files — nothing serves them. If a file turns out to be needed at that URL, restore it from the Files screen. Rotate any secret that was already reachable.',
+                ? $this->t('sensitive.currentNone')
+                : $this->t('sensitive.current', [\count($targets), implode(', ', $targets)]),
+            proposedState: $this->t('sensitive.proposed', [\count($targets), 'contao_security_suite/quarantine']),
+            whyItHelps: $this->t('sensitive.why'),
+            compatibilityImpact: $this->t('sensitive.compat'),
             rollbackAvailable: true,
-            changes: array_map(static fn (string $p): string => \sprintf('Move %s to the quarantine area', $p), $targets),
+            changes: array_map(fn (string $p): string => $this->t('sensitive.change', [$p]), $targets),
+            verification: $this->t('sensitive.verify'),
         );
     }
 
@@ -86,7 +89,7 @@ final class SensitiveFileRemediationHandler implements RemediationHandler
         $targets = $this->targets();
 
         if ([] === $targets) {
-            return RemediationEligibility::no('None of the exposed files can be moved automatically — resolve them from the Files screen.');
+            return RemediationEligibility::no($this->t('sensitive.none'));
         }
 
         return RemediationEligibility::yes();
@@ -101,7 +104,7 @@ final class SensitiveFileRemediationHandler implements RemediationHandler
         foreach ($this->targets() as $path) {
             try {
                 $moved[] = $this->files->quarantine($path, $actor);
-                $changes[] = \sprintf('Moved %s out of the web root', $path);
+                $changes[] = $this->t('sensitive.moved', [$path]);
             } catch (\Throwable $e) {
                 $failed[] = $path;
             }
@@ -113,10 +116,10 @@ final class SensitiveFileRemediationHandler implements RemediationHandler
             throw new \RuntimeException('No exposed file could be moved: '.implode(', ', $failed));
         }
 
-        $summary = \sprintf('Moved %d exposed file(s) into the quarantine area.', \count($moved));
+        $summary = $this->t('sensitive.summary', [\count($moved)]);
 
         if ([] !== $failed) {
-            $summary .= \sprintf(' %d could not be moved and still need attention on the Files screen.', \count($failed));
+            $summary .= ' '.$this->t('sensitive.summaryFailed', [\count($failed)]);
         }
 
         return new RemediationApplication(

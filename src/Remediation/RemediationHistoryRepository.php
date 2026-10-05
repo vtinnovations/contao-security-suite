@@ -125,7 +125,7 @@ final class RemediationHistoryRepository
         try {
             $row = $this->connection->fetchAssociative(
                 'SELECT id, handlerKey, payload FROM '.self::TABLE
-                ." WHERE findingId = :id AND result = 'fixed' AND rollbackAvailable = 1 AND rolledBackAt IS NULL"
+                ." WHERE findingId = :id AND result IN ('fixed', 'applied_pending', 'verification_failed') AND rollbackAvailable = 1 AND rolledBackAt IS NULL"
                 .' ORDER BY id DESC LIMIT 1',
                 ['id' => $findingId],
             );

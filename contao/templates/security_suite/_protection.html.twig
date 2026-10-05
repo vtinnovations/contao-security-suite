@@ -1,0 +1,296 @@
+{#
+ # Contao Security Suite
+ #
+ # Package: vtinnovations/contao-security-suite
+ # Copyright: V&T Innovations Team
+ # Licence: proprietary
+ # Website: https://www.v-t.one
+ #
+ # Contao Security Suite — Active Protection (backend-login protection).
+ #
+ # Shown inside the Login Security screen. Real data only: the status comes from
+ # the Pro entitlement + the Active Protection settings, the blocked-source table
+ # from tl_secsuite_ip_block. Every state-changing control is a POST form guarded
+ # by the request token; destructive / high-impact ones use the shared custom
+ # confirmation dialog (never a browser confirm()).
+ #
+ # Context: pv (Protection\ProtectionView), labels, moduleKey
+ #}
+{% import "@Contao/security_suite/_icons.html.twig" as i %}
+{% set pl = labels.protection ?? {} %}
+{% set token = contao.request_token %}
+
+<section class="secsuite-card" id="secsuite-protection" aria-labelledby="secsuite-protection-h">
+	<div class="secsuite-card__head">
+		<h3 class="secsuite-card__title" id="secsuite-protection-h">{{ i.icon('discipline-protect') }} {{ pl.title ?? 'Active Protection' }}</h3>
+		<span class="secsuite-badge" data-token="{{ {'free':'neutral','off':'neutral','on':'positive','attack_mode':'high'}[pv.statusKey] ?? 'neutral' }}">
+			{{ (pl.status[pv.statusKey]) ?? pv.statusKey }}
+		</span>
+	</div>
+
+	<div class="secsuite-card__body">
+		{% if not pv.pro %}
+			<div class="secsuite-callout" data-token="info">
+				{{ i.icon('lock') }}
+				<div><b>{{ pl.freeTitle ?? 'Active Protection is part of Contao Security Suite Pro' }}</b>
+					{{ pl.freeBody ?? 'Login analysis continues on the Free edition, but the Security Suite does not reject or block a source. Activate a Pro licence to enforce backend-login protection.' }}</div>
+			</div>
+		{% else %}
+			<div class="secsuite-callout" data-token="{{ pv.attackMode ? 'high' : (pv.enabled ? 'positive' : 'info') }}">
+				{{ i.icon(pv.attackMode ? 'severity-high' : (pv.enabled ? 'discipline-protect' : 'discipline-monitor')) }}
+				<div>
+					{%- if pv.attackMode %}{{ pl.modeAttack ?? 'Attack Mode is active: backend-login thresholds are stricter and temporary blocks last longer. Trusted sources are unaffected.' }}
+					{%- elseif pv.enabled %}{{ pl.modeOn ?? 'Active Protection is enforcing. Abusive backend-login sources are rate limited and temporarily blocked.' }}
+					{%- else %}{{ pl.modeOff ?? 'Active Protection is switched off in Settings. Attacks are detected and reported but not blocked.' }}{% endif -%}
+					{% if not pv.autoBlock and pv.enabled %}<br>{{ pl.autoBlockOff ?? 'Automatic temporary blocking is off — sources over the threshold are rate limited but not persistently blocked.' }}{% endif %}
+				</div>
+			</div>
+
+			<div class="secsuite-kpis">
+				<div class="secsuite-kpi" data-token="{{ pv.activeBlockCount > 0 ? 'warning' : 'positive' }}">
+					<span class="secsuite-kpi__label">{{ pl.kpiActive ?? 'Active blocks' }}</span>
+					<span class="secsuite-kpi__value">{{ pv.activeBlockCount }}</span>
+				</div>
+				<div class="secsuite-kpi" data-token="neutral">
+					<span class="secsuite-kpi__label">{{ pl.kpi24h ?? 'Blocked in last 24h' }}</span>
+					<span class="secsuite-kpi__value">{{ pv.blocksLast24h }}</span>
+				</div>
+				<div class="secsuite-kpi" data-token="neutral">
+					<span class="secsuite-kpi__label">{{ pl.kpiTrusted ?? 'Trusted sources' }}</span>
+					<span class="secsuite-kpi__value">{{ pv.trustedCount }}</span>
+				</div>
+			</div>
+			<div class="secsuite-kpis">
+				<div class="secsuite-kpi" data-token="{{ pv.attacksLast24h > 0 ? 'warning' : 'positive' }}"><span class="secsuite-kpi__label">{{ pl.kpiAttacks ?? 'Attacks blocked / limited (24h)' }}</span><span class="secsuite-kpi__value">{{ pv.attacksLast24h }}</span></div>
+				<div class="secsuite-kpi" data-token="{{ pv.probesLast24h > 0 ? 'warning' : 'positive' }}"><span class="secsuite-kpi__label">{{ pl.kpiProbes ?? 'Malicious probes (24h)' }}</span><span class="secsuite-kpi__value">{{ pv.probesLast24h }}</span></div>
+				<div class="secsuite-kpi" data-token="{{ pv.dangerousUploadsLast24h > 0 ? 'critical' : 'positive' }}"><span class="secsuite-kpi__label">{{ pl.kpiUploads ?? 'Dangerous uploads blocked' }}</span><span class="secsuite-kpi__value">{{ pv.dangerousUploadsLast24h }}</span></div>
+				<div class="secsuite-kpi" data-token="neutral"><span class="secsuite-kpi__label">{{ pl.kpiRepeat ?? 'Repeat offenders' }}</span><span class="secsuite-kpi__value">{{ pv.repeatOffenders }}</span></div>
+			</div>
+
+			{# ---- Attack Mode toggle ---- #}
+			<div class="secsuite-actions">
+				{% if pv.attackMode %}
+					<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'attack-mode'}) }}" data-secsuite-bulk-form>
+						<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
+						<input type="hidden" name="state" value="off">
+						<button type="submit" class="secsuite-btn secsuite-btn--sm"
+							data-secsuite-confirm="{{ pl.attackModeOffIntro ?? 'Return to normal backend-login thresholds? Blocks that are already active stay in place until they expire or you lift them.' }}"
+							data-secsuite-confirm-title="{{ pl.attackModeOffTitle ?? 'Deactivate Attack Mode' }}"
+							data-secsuite-confirm-label="{{ pl.deactivateAttackMode ?? 'Deactivate Attack Mode' }}">
+							{{ i.icon('discipline-protect') }} {{ pl.deactivateAttackMode ?? 'Deactivate Attack Mode' }}
+						</button>
+					</form>
+				{% else %}
+					<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'attack-mode'}) }}" data-secsuite-bulk-form>
+						<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
+						<input type="hidden" name="state" value="on">
+						<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--danger"
+							data-secsuite-confirm="{{ pl.attackModeOnIntro ?? 'Backend-login thresholds become stricter and suspicious sources are blocked earlier and for longer. Trusted sources remain allowed. Legitimate users from untrusted networks may hit temporary rate limits.' }}"
+							data-secsuite-confirm-title="{{ pl.attackModeOnTitle ?? 'Activate Attack Mode' }}"
+							data-secsuite-confirm-label="{{ pl.activateAttackMode ?? 'Activate Attack Mode' }}"
+							data-secsuite-confirm-warning="{{ (not pv.currentAdminIpTrusted and pv.currentAdminIp) ? (pl.selfWarning ?? 'Your current address is not on the trusted list. Add it before activating stricter protection if you connect from a changing network.') : '' }}"
+							data-secsuite-confirm-tone="warning">
+							{{ i.icon('severity-high') }} {{ pl.activateAttackMode ?? 'Activate Attack Mode' }}
+						</button>
+					</form>
+				{% endif %}
+			</div>
+
+			{% if not pv.storeAvailable %}
+				<p class="secsuite-actions__note" data-token="warning">{{ pl.storeUnavailable ?? 'The block table is not available yet — run contao:migrate. Protection cannot enforce until it exists.' }}</p>
+			{% endif %}
+
+			{# ---- Stage 3 incident response ---- #}
+			<section class="secsuite-card" aria-labelledby="secsuite-incident-h">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-incident-h">{{ pl.incidentTitle ?? 'Incident response' }}</h3><span class="secsuite-badge" data-token="{{ pv.lockdownActive ? 'critical' : 'neutral' }}">{{ pv.lockdownActive ? (pl.lockdownActiveBadge ?? 'Backend Lockdown') : (pl.lockdownInactiveBadge ?? 'Normal backend access') }}</span></div>
+				<div class="secsuite-card__body">
+					<div class="secsuite-callout" data-token="{{ pv.lockdownActive ? 'critical' : 'info' }}"><div><b>{{ pl.lockdownTitle ?? 'Backend Lockdown' }}</b><br>{{ pv.lockdownActive ? (pl.lockdownActive ?? 'Only trusted networks may authenticate to the backend. Existing sessions continue.') : (pl.lockdownOff ?? 'Backend Lockdown is off. New backend logins use normal Active Protection.') }}{% if pv.lockdownActive and pv.lockdownExpiresAt %}<br>{{ pl.lockdownExpiry ?? 'Expires' }}: {{ pv.lockdownExpiresAt|date('d.m.Y H:i') }}{% endif %}</div></div>
+					<div class="secsuite-actions">
+						{% if pv.lockdownActive %}
+						<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'backend-lockdown'}) }}" data-secsuite-bulk-form><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="state" value="off"><button type="submit" class="secsuite-btn secsuite-btn--sm" data-secsuite-confirm="{{ pl.lockdownOffConfirm ?? 'Disable Backend Lockdown and restore normal backend login protection?' }}">{{ pl.disableLockdown ?? 'Disable Backend Lockdown' }}</button></form>
+						{% else %}
+						<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'backend-lockdown'}) }}" data-secsuite-bulk-form><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="state" value="on"><button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--danger" data-secsuite-confirm="{{ pl.lockdownOnConfirm ?? 'Allow only trusted sources to authenticate to the backend? The current source must already be trusted.' }}" data-secsuite-confirm-title="{{ pl.lockdownTitle ?? 'Backend Lockdown' }}" data-secsuite-confirm-label="{{ pl.enableLockdown ?? 'Enable Backend Lockdown' }}">{{ pl.enableLockdown ?? 'Enable Backend Lockdown' }}</button></form>
+						{% endif %}
+					</div>
+					<form class="secsuite-stack" method="post" action="{{ path('contao_security_suite_protection_action', {action: 'secure-now'}) }}" data-secsuite-bulk-form>
+						<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
+						<strong>{{ pl.secureNow ?? 'Secure backend now' }}</strong>
+						<span class="secsuite-muted">{{ pl.secureNowIntro ?? 'Apply only the selected incident-response actions.' }}</span>
+						<label class="secsuite-check"><input type="checkbox" name="enable_attack_mode" value="1" checked><span>{{ pl.enableAttackModeOption ?? 'Enable Attack Mode' }}</span></label>
+						<label class="secsuite-check"><input type="checkbox" name="enable_lockdown" value="1"><span>{{ pl.enableLockdownOption ?? 'Enable Backend Lockdown' }}</span></label>
+						<label class="secsuite-check"><input type="checkbox" name="block_high_risk" value="1"><span>{{ pl.blockHighRiskOption ?? 'Block current high-risk sources for one hour' }}</span></label>
+						<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--danger" data-secsuite-confirm="{{ pl.secureNowConfirm ?? 'Apply the selected backend incident-response actions?' }}" data-secsuite-confirm-title="{{ pl.secureNowTitle ?? 'Secure backend now' }}" data-secsuite-confirm-label="{{ pl.secureNow ?? 'Secure backend now' }}">{{ pl.secureNow ?? 'Secure backend now' }}</button>
+					</form>
+				</div>
+			</section>
+
+			<section class="secsuite-card" aria-labelledby="secsuite-sessions-h">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-sessions-h">{{ pl.sessionsTitle ?? 'Active backend sessions' }}</h3><span class="secsuite-card__hint">{{ pl.sessionsHint ?? 'Only hashed session identity and security metadata are stored.' }}</span></div>
+				{% if pv.activeSessions is empty %}
+					{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'severity-healthy', emptyTone: 'positive', emptyTitle: (pl.sessionsEmpty ?? 'No active backend session metadata is available.')} only %}
+				{% else %}
+				<div class="secsuite-table__scroll"><table class="secsuite-table"><thead><tr><th>{{ pl.sessionUser ?? 'User' }}</th><th>{{ pl.sessionLogin ?? 'Login time' }}</th><th>{{ pl.sessionActivity ?? 'Last activity' }}</th><th>{{ pl.sessionIp ?? 'Source IP' }}</th><th>{{ pl.sessionRisk ?? 'Session risk' }}</th><th>{{ pl.sessionChallenge ?? 'Challenge' }}</th><th>{{ pl.colActions ?? 'Actions' }}</th></tr></thead><tbody>
+				{% for session in pv.activeSessions %}<tr><td>{{ session.username }}</td><td>{{ session.loginAt|date('d.m.Y H:i') }}</td><td>{{ session.lastActivityAt|date('d.m.Y H:i') }}</td><td class="secsuite-mono">{{ session.ip }}</td><td><span class="secsuite-badge" data-token="{{ session.riskScore >= 70 ? 'critical' : (session.riskScore >= 40 ? 'high' : 'positive') }}">{{ session.riskScore }}{% if session.suspicious %} · {{ pl.sessionSuspicious ?? 'Suspicious session activity' }}{% endif %}</span></td><td>{{ session.challengePassed ? (pl.sessionPassed ?? 'passed') : (session.challengeRequired ? (pl.sessionRequired ?? 'required') : (pl.sessionNotRequired ?? 'not required')) }}</td><td><form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'terminate-session'}) }}" data-secsuite-bulk-form><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="id" value="{{ session.id }}"><button type="submit" class="secsuite-btn secsuite-btn--sm" data-secsuite-confirm="{{ pl.sessionTerminateConfirm ?? 'Terminate this backend session? The session will be logged out on its next request.' }}">{{ pl.sessionTerminate ?? 'Terminate session' }}</button></form></td></tr>{% endfor %}
+				</tbody></table></div>
+				<div class="secsuite-actions"><form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'terminate-other-sessions'}) }}" data-secsuite-bulk-form><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><button type="submit" class="secsuite-btn secsuite-btn--sm" data-secsuite-confirm="{{ pl.terminateOthersConfirm ?? 'Terminate every other active backend session? Your current session remains active.' }}">{{ pl.terminateOthers ?? 'Terminate all other sessions' }}</button></form></div>
+				{% endif %}
+			</section>
+
+			<section class="secsuite-card" aria-labelledby="secsuite-edge-h">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-edge-h">{{ pl.edgeTitle ?? 'External enforcement' }}</h3><span class="secsuite-badge" data-token="{{ pv.externalStatus.configured|default(false) ? 'positive' : 'neutral' }}">{{ pv.externalStatus.provider|default('application only') }}</span></div>
+				<div class="secsuite-card__body">
+					<p class="secsuite-actions__note">{{ pv.externalStatus.configured|default(false) ? (pl.edgeConfigured ?? 'Local protection is active and administrator-requested or eligible repeat-offender blocks can be queued for the configured edge provider.') : (pl.edgeNotConfigured ?? 'Application only: no external provider is configured. Local protection remains fully active. Configure a provider in Settings before using edge actions.') }}</p>
+					{% if pv.externalStatus.configured|default(false) %}<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'external-test'}) }}"><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><button type="submit" class="secsuite-btn secsuite-btn--sm">{{ pl.edgeTest ?? 'Test provider connection' }}</button></form>{% endif %}
+					{% if pv.externalBlocks is not empty %}<div class="secsuite-table__scroll"><table class="secsuite-table"><thead><tr><th>{{ pl.colSource ?? 'Source' }}</th><th>{{ pl.edgeProvider ?? 'Provider' }}</th><th>{{ pl.edgeStatus ?? 'Edge status' }}</th><th>{{ pl.colReason ?? 'Reason' }}</th><th>{{ pl.colActions ?? 'Actions' }}</th></tr></thead><tbody>{% for edge in pv.externalBlocks %}<tr><td class="secsuite-mono">{{ edge.ip }}</td><td>{{ edge.provider }}</td><td>{{ edge.status }}</td><td>{{ edge.reason }}</td><td>{% if edge.status == 'active' %}<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'external-unblock'}) }}"><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="target" value="{{ edge.ip }}"><button type="submit" class="secsuite-btn secsuite-btn--sm" data-secsuite-confirm="{{ pl.edgeUnblockConfirm ?? 'Remove this Security Suite-created edge block?' }}">{{ pl.edgeUnblock ?? 'Remove edge block' }}</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+				</div>
+			</section>
+		{% endif %}
+	</div>
+</section>
+
+	{% if pv.pro %}
+	<section class="secsuite-card" aria-labelledby="secsuite-protection-reputation-h">
+		<div class="secsuite-card__head">
+			<h3 class="secsuite-card__title" id="secsuite-protection-reputation-h">{{ pl.reputationTitle ?? 'Source reputation' }}</h3>
+			<span class="secsuite-card__hint">{{ pl.reputationHint ?? 'Aggregated source history with deterministic ageing; no request body is stored.' }}</span>
+		</div>
+		{% if pv.reputations is empty %}
+			{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'severity-healthy', emptyTone: 'positive', emptyTitle: (pl.reputationEmpty ?? 'No hostile source history yet.')} only %}
+		{% else %}
+			<div class="secsuite-table__scroll"><table class="secsuite-table">
+				<thead><tr><th>{{ pl.colSource ?? 'Source' }}</th><th>{{ pl.score ?? 'Risk score' }}</th><th>{{ pl.probes ?? 'Path probes' }}</th><th>{{ pl.frontend ?? 'Frontend abuse' }}</th><th>{{ pl.uploads ?? 'Dangerous uploads' }}</th><th>{{ pl.reason ?? 'Latest reason' }}</th><th>{{ pl.colActions ?? 'Actions' }}</th></tr></thead>
+				<tbody>{% for source in pv.reputations %}<tr>
+					<td class="secsuite-mono"><details><summary>{{ source.ip }}</summary><dl class="secsuite-deflist"><div><dt>{{ pl.firstSeen ?? 'First seen' }}</dt><dd>{{ source.firstSeen|date('d.m.Y H:i') }}</dd></div><div><dt>{{ pl.lastSeen ?? 'Last seen' }}</dt><dd>{{ source.lastSeen|date('d.m.Y H:i') }}</dd></div><div><dt>{{ pl.backendFailures ?? 'Backend failures' }}</dt><dd>{{ source.backendFailures }}</dd></div><div><dt>{{ pl.sprays ?? 'Password sprays' }}</dt><dd>{{ source.passwordSprays }}</dd></div><div><dt>{{ pl.blockedAttempts ?? 'Attempts while blocked' }}</dt><dd>{{ source.blockedAttempts }}</dd></div><div><dt>{{ pl.automaticBlocks ?? 'Automatic blocks' }}</dt><dd>{{ source.automaticBlocks }}</dd></div><div><dt>{{ pl.usernames ?? 'Usernames targeted' }}</dt><dd>{{ source.targetedUsernames|join(', ') ?: '—' }}</dd></div><div><dt>{{ pl.externalIntel ?? 'External intelligence' }}</dt><dd>{% for intel in pv.intelligence %}{% if intel.ip == source.ip %}{{ intel.provider }}{% if intel.abuseConfidence is not null %}: {{ intel.abuseConfidence }}%{% endif %}{% endif %}{% endfor %}</dd></div><div><dt>{{ pl.trustState ?? 'Trust state' }}</dt><dd>{{ source.ip in pv.trustedSources ? (pl.trusted ?? 'Trusted') : (pl.notTrusted ?? 'Not trusted') }}</dd></div></dl></details></td><td><span class="secsuite-badge" data-token="{{ source.riskScore >= 70 ? 'critical' : (source.riskScore >= 40 ? 'high' : 'neutral') }}">{{ source.riskScore }}</span></td>
+					<td>{{ source.pathProbes }}{% if source.distinctProbeSignatures > 0 %} <span class="secsuite-muted">({{ source.distinctProbeSignatures }})</span>{% endif %}</td><td>{{ source.frontendAbuseEvents }}</td><td>{{ source.dangerousUploadAttempts }}</td><td>{{ source.lastReason }}</td>
+					<td class="secsuite-fileactions">
+						<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'block'}) }}"><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="target" value="{{ source.ip }}"><input type="hidden" name="duration" value="1h"><button type="submit" class="secsuite-btn secsuite-btn--sm">{{ pl.blockIp ?? 'Block IP' }}</button></form>
+						{% if pv.externalStatus.configured|default(false) %}<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'external-block'}) }}"><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="target" value="{{ source.ip }}"><input type="hidden" name="duration" value="1h"><button type="submit" class="secsuite-btn secsuite-btn--sm" data-secsuite-confirm="{{ pl.edgeBlockConfirm ?? 'Create a one-hour edge block for this exact IP using the configured provider?' }}">{{ pl.edgeBlock ?? 'Block at edge' }}</button></form>{% endif %}
+						{% if source.ip in pv.trustedSources %}
+							<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'untrust'}) }}"><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="target" value="{{ source.ip }}"><button type="submit" class="secsuite-btn secsuite-btn--sm" data-secsuite-confirm="{{ (pl.untrustConfirm ?? 'Remove %s from the trusted list?')|format(source.ip) }}">{{ pl.untrust ?? 'Remove trust' }}</button></form>
+						{% else %}
+							<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'trust'}) }}"><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="target" value="{{ source.ip }}"><button type="submit" class="secsuite-btn secsuite-btn--sm" data-secsuite-confirm="{{ (pl.trustConfirm ?? 'Add %s to the trusted list?')|format(source.ip) }}">{{ pl.trust ?? 'Trust source' }}</button></form>
+						{% endif %}
+						<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: 'security_suite_events', ip: source.ip}) }}">{{ pl.history ?? 'View history' }}</a>
+						<form method="post" action="{{ path('contao_security_suite_incident_evidence', {format: 'html'}) }}"><input type="hidden" name="REQUEST_TOKEN" value="{{ token }}"><input type="hidden" name="ip" value="{{ source.ip }}"><button type="submit" class="secsuite-btn secsuite-btn--sm">{{ pl.exportEvidence ?? 'Export evidence' }}</button></form>
+					</td>
+				</tr>{% endfor %}</tbody>
+			</table></div>
+		{% endif %}
+	</section>
+	{# ---- Blocked sources ---- #}
+	<section class="secsuite-card" aria-labelledby="secsuite-protection-blocks-h">
+		<div class="secsuite-card__head">
+			<h3 class="secsuite-card__title" id="secsuite-protection-blocks-h">{{ pl.blockedTitle ?? 'Blocked sources' }}</h3>
+		</div>
+		{% if not pv.hasActiveBlocks %}
+			{% include "@Contao/security_suite/_empty.html.twig" with {emptyIcon: 'severity-healthy', emptyTone: 'positive', emptyTitle: (pl.blockedEmpty ?? 'No sources are currently blocked from the backend login.')} only %}
+		{% else %}
+			<div class="secsuite-table__scroll">
+				<table class="secsuite-table">
+					<thead><tr>
+						<th>{{ pl.colSource ?? 'Source' }}</th>
+						<th>{{ pl.colReason ?? 'Reason' }}</th>
+						<th>{{ pl.colType ?? 'Type' }}</th>
+						<th>{{ pl.colFirst ?? 'First detected' }}</th>
+						<th>{{ pl.colLast ?? 'Last activity' }}</th>
+						<th>{{ pl.colAttempts ?? 'Attempts' }}</th>
+						<th>{{ pl.colUntil ?? 'Blocked until' }}</th>
+						<th>{{ pl.colActions ?? 'Actions' }}</th>
+					</tr></thead>
+					<tbody>
+					{% for b in pv.activeBlocks %}
+						<tr>
+							<td class="secsuite-mono">{{ b.target }}{% if b.isNetwork %} <span class="secsuite-badge" data-token="high">{{ pl.network ?? 'network' }}</span>{% endif %}</td>
+							<td>{{ b.reason }}</td>
+							<td>
+								<span class="secsuite-badge" data-token="{{ b.isManual ? 'neutral' : 'warning' }}">
+									{{ b.isManual ? (pl.manual ?? 'Manual') : (pl.automatic ?? 'Automatic') }}
+								</span>
+								{% if (pl.rule[b.ruleKey]) is defined %}<span class="secsuite-muted">{{ pl.rule[b.ruleKey] }}</span>{% endif %}
+							</td>
+							<td class="secsuite-muted">{{ b.createdAt|date('d.m.Y H:i') }}</td>
+							<td class="secsuite-muted">{{ b.lastActivityAt ? b.lastActivityAt|date('d.m.Y H:i') : '—' }}</td>
+							<td>{{ b.attemptCount }}{% if b.hitCount > 0 %} <span class="secsuite-muted">(+{{ b.hitCount }})</span>{% endif %}</td>
+							<td>{% if b.isPermanent %}<b>{{ pl.permanent ?? 'permanent' }}</b>{% else %}{{ b.expiresAt|date('d.m.Y H:i') }}{% endif %}</td>
+							<td class="secsuite-fileactions">
+								<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'unblock'}) }}" data-secsuite-bulk-form>
+									<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
+									<input type="hidden" name="id" value="{{ b.id }}">
+									<button type="submit" class="secsuite-btn secsuite-btn--sm"
+										data-secsuite-confirm="{{ (pl.unblockConfirm ?? 'Stop blocking %s from the backend login? Its recorded attack history is kept.')|format(b.target) }}"
+										data-secsuite-confirm-title="{{ pl.unblock ?? 'Unblock' }}"
+										data-secsuite-confirm-label="{{ pl.unblock ?? 'Unblock' }}">
+										{{ pl.unblock ?? 'Unblock' }}
+									</button>
+								</form>
+								<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'trust'}) }}" data-secsuite-bulk-form>
+									<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
+									<input type="hidden" name="target" value="{{ b.target }}">
+									<button type="submit" class="secsuite-btn secsuite-btn--sm"
+										data-secsuite-confirm="{{ (pl.trustConfirm ?? 'Add %s to the trusted list?')|format(b.target) }}"
+										data-secsuite-confirm-title="{{ pl.trust ?? 'Trust source' }}"
+										data-secsuite-confirm-label="{{ pl.trust ?? 'Trust source' }}"
+										data-secsuite-confirm-warning="{{ pl.trustWarning ?? 'Trusted sources bypass automatic login protection.' }}"
+										data-secsuite-confirm-tone="warning">
+										{{ pl.trust ?? 'Trust source' }}
+									</button>
+								</form>
+							</td>
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+		{% endif %}
+	</section>
+	{% if pv.recentAutoBlocks is not empty %}
+	<section class="secsuite-card" aria-labelledby="secsuite-protection-history-h">
+		<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-protection-history-h">{{ pl.historyTitle ?? 'Automatic block history' }}</h3></div>
+		<div class="secsuite-table__scroll"><table class="secsuite-table"><thead><tr><th>{{ pl.colSource ?? 'Source' }}</th><th>{{ pl.colReason ?? 'Reason' }}</th><th>{{ pl.historyStatus ?? 'Status' }}</th><th>{{ pl.colFirst ?? 'Created' }}</th><th>{{ pl.colUntil ?? 'Until' }}</th></tr></thead><tbody>{% for b in pv.recentAutoBlocks %}<tr><td class="secsuite-mono">{{ b.target }}</td><td>{{ b.reason }}</td><td>{{ pl.blockStatus[b.status] ?? b.status }}</td><td>{{ b.createdAt|date('d.m.Y H:i') }}</td><td>{% if b.expiresAt %}{{ b.expiresAt|date('d.m.Y H:i') }}{% else %}{{ pl.permanent ?? 'permanent' }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+	</section>
+	{% endif %}
+
+	{# ---- Manual block ---- #}
+	<section class="secsuite-card" aria-labelledby="secsuite-protection-manual-h">
+		<div class="secsuite-card__head">
+			<h3 class="secsuite-card__title" id="secsuite-protection-manual-h">{{ pl.manualBlockTitle ?? 'Block a source manually' }}</h3>
+		</div>
+		<form class="secsuite-card__body" method="post" action="{{ path('contao_security_suite_protection_action', {action: 'block'}) }}" data-secsuite-bulk-form>
+			<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
+			<div class="secsuite-filters__row">
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">{{ pl.targetLabel ?? 'IP address or CIDR range' }}</span>
+					<input class="secsuite-field__control secsuite-mono" type="text" name="target" placeholder="203.0.113.10  ·  203.0.113.0/24  ·  2001:db8::/48" maxlength="64" required>
+				</label>
+				<label class="secsuite-field">
+					<span class="secsuite-field__label">{{ pl.durationLabel ?? 'Duration' }}</span>
+					<select class="secsuite-field__control" name="duration">
+						<option value="15m">{{ pl.dur15m ?? '15 minutes' }}</option>
+						<option value="1h">{{ pl.dur1h ?? '1 hour' }}</option>
+						<option value="24h" selected>{{ pl.dur24h ?? '24 hours' }}</option>
+						<option value="permanent">{{ pl.durPermanent ?? 'Permanent (until removed)' }}</option>
+					</select>
+				</label>
+			</div>
+			<label class="secsuite-check">
+				<input type="checkbox" name="confirm_network" value="1">
+				<span><b>{{ pl.networkConfirmLabel ?? 'This is a network (CIDR) range' }}</b><span class="secsuite-muted">{{ pl.networkConfirmHint ?? 'A network block can affect many, possibly innocent, clients. Tick this to allow a CIDR value.' }}</span></span>
+			</label>
+			<label class="secsuite-check">
+				<input type="checkbox" name="confirm_trusted" value="1">
+				<span><b>{{ pl.trustedBlockLabel }}</b><span class="secsuite-muted">{{ pl.trustedBlockHint }}</span></span>
+			</label>
+			<div class="secsuite-actions">
+				<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary"
+					data-secsuite-confirm="{{ pl.blockConfirm ?? 'Block the entered source from the Contao backend login for the selected duration?' }}"
+					data-secsuite-confirm-title="{{ pl.blockIp ?? 'Block IP' }}"
+					data-secsuite-confirm-label="{{ pl.blockIp ?? 'Block IP' }}"
+					data-secsuite-confirm-warning="{{ pl.blockNetworkWarning ?? 'A network range affects every client inside it. Only block a range you are certain about.' }}"
+					data-secsuite-confirm-tone="warning">
+					{{ i.icon('discipline-protect') }} {{ pl.blockIp ?? 'Block IP' }}
+				</button>
+			</div>
+			<p class="secsuite-actions__note">{{ pl.manualBlockNote ?? 'Blocking here only affects the Contao backend login. It is an application-level block by the Security Suite — it does not change any server firewall.' }}</p>
+		</form>
+	</section>
+{% endif %}

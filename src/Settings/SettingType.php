@@ -23,6 +23,10 @@ enum SettingType: string
     case Int = 'int';
     case Enum = 'enum';
     case Text = 'text';
+    /** A credential encrypted before it is persisted and masked in the UI. */
+    case Secret = 'secret';
     /** A newline-separated list of project-relative filesystem paths. */
     case Paths = 'paths';
+    /** A newline-separated list of exact IPv4/IPv6 addresses or CIDR ranges. */
+    case IpList = 'iplist';
 }

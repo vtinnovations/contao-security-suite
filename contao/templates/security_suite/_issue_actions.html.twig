@@ -21,6 +21,18 @@
  #}
 {% import "@Contao/security_suite/_icons.html.twig" as i %}
 
+{# The primary deep link plus one link per affected record (user, group, …). #}
+{% macro guidanceLinks(r, rl) %}
+	{% import "@Contao/security_suite/_icons.html.twig" as i %}
+	{% if r.preview.assistUrl %}
+		{% set assistLabel = (r.preview.assistLabelKey and rl.label[r.preview.assistLabelKey] is defined) ? rl.label[r.preview.assistLabelKey] : rl.label.openInstructions %}
+		<a class="secsuite-btn secsuite-btn--sm" href="{{ r.preview.assistUrl }}">{{ i.icon('arrow-right') }} {{ assistLabel }}</a>
+	{% endif %}
+	{% for link in r.preview.links %}
+		<a class="secsuite-btn secsuite-btn--sm" href="{{ link.url }}">{{ i.icon('arrow-right') }} {{ link.label }}</a>
+	{% endfor %}
+{% endmacro %}
+
 {% set a = labels.issuesPage.actions %}
 {% set status = f.status.value %}
 {% set r = remediation|default(null) %}
@@ -32,6 +44,13 @@
 			{{ i.icon('discipline-protect') }} {{ rl.preview.title }}
 			<span class="secsuite-badge" data-token="{{ r.class.token }}">{{ rl.class[r.class.value] ?? r.class.value }}</span>
 		</p>
+
+		{% if status == 'remediation_pending' %}
+			<div class="secsuite-callout" data-token="info">
+				{{ i.icon('action-scan') }}
+				<div><b>{{ rl.preview.pendingTitle }}</b>{{ rl.preview.pendingNote }}{% if f.statusReason %}<p>{{ f.statusReason }}</p>{% endif %}</div>
+			</div>
+		{% endif %}
 
 		{% if r.class.isAutomatic and r.showFixButton %}
 			<details class="secsuite-actionform">
@@ -48,6 +67,7 @@
 					{% if r.preview.changes is not empty %}
 						<ul class="secsuite-evidence">{% for c in r.preview.changes %}<li>{{ c }}</li>{% endfor %}</ul>
 					{% endif %}
+					{% if r.preview.verification %}<p class="secsuite-actions__note"><b>{{ rl.preview.verification }}:</b> {{ r.preview.verification }}</p>{% endif %}
 					<p class="secsuite-actions__note">{{ r.preview.rollbackAvailable ? rl.preview.rollbackYes : rl.preview.rollbackNo }}</p>
 					<form method="post" action="{{ path('contao_security_suite_remediation_finding', {id: f.id, op: 'fix'}) }}">
 						<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
@@ -64,23 +84,23 @@
 		{% elseif r.class.isAutomatic and not r.eligible and status in ['open', 'remediation_pending'] %}
 			<div class="secsuite-callout" data-token="warning">
 				{{ i.icon('severity-warning') }}
-				<div><b>{{ rl.planIneligible }}</b>{{ r.ineligibleReason }}</div>
+				<div>
+					<b>{{ rl.planIneligible }}</b>{{ r.ineligibleReason }}
+					{% for step in r.preview.instructions %}<p>{{ step }}</p>{% endfor %}
+				</div>
 			</div>
+			{{ _self.guidanceLinks(r, rl) }}
 		{% elseif r.class.value in ['assisted', 'manual'] %}
 			<div class="secsuite-callout" data-token="info">
 				{{ i.icon('discipline-audit') }}
 				<div>
 					<b>{{ rl.preview.manualNote }}</b>
+					{% if r.preview.manualReason %}<p><b>{{ rl.preview.whyManual }}:</b> {{ r.preview.manualReason }}</p>{% endif %}
 					{% if r.preview.instructionKey and rl.manual[r.preview.instructionKey] is defined %}<p>{{ rl.manual[r.preview.instructionKey] }}</p>{% endif %}
 					{% for step in r.preview.instructions %}<p>{{ step }}</p>{% endfor %}
 				</div>
 			</div>
-			{% if r.preview.assistUrl %}
-				{% set assistLabel = (r.preview.assistLabelKey and rl.label[r.preview.assistLabelKey] is defined) ? rl.label[r.preview.assistLabelKey] : rl.label.openInstructions %}
-				<a class="secsuite-btn secsuite-btn--sm" href="{{ r.preview.assistUrl }}">
-					{{ i.icon('arrow-right') }} {{ assistLabel }}
-				</a>
-			{% endif %}
+			{{ _self.guidanceLinks(r, rl) }}
 		{% endif %}
 
 		{% if r.rollbackAvailable %}

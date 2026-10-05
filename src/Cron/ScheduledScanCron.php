@@ -71,6 +71,9 @@ final class ScheduledScanCron
                 'score' => $summary->score->total,
                 'open' => $summary->openFindingsTotal(),
             ]);
+        } catch (\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementDeniedException) {
+            // No valid signed licence: a scheduled audit is a licensed operation and simply does not run.
+            $this->logger?->info('Security Suite scheduled scan skipped: no valid licence.');
         } catch (\Throwable $e) {
             $this->logger?->error('Security Suite scheduled scan failed.', ['message' => $e->getMessage()]);
         }

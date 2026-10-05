@@ -32,6 +32,9 @@ final readonly class RemediationPlanItem
         public ?string $assistUrl = null,
         public ?string $assistLabelKey = null,
         public ?string $instructionKey = null,
+        /** @var list<string> concrete steps from the guidance source (assisted / manual / not currently runnable) */
+        public array $instructions = [],
+        public ?string $manualReason = null,
     ) {
     }
 

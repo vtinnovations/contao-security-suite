@@ -15,6 +15,7 @@ namespace Vtinnovations\ContaoSecuritySuite\Backend;
 
 use Contao\BackendModule;
 use Contao\System;
+use Vtinnovations\ContaoSecuritySuite\Files\FileChange;
 use Vtinnovations\ContaoSecuritySuite\Files\FileFinding;
 use Vtinnovations\ContaoSecuritySuite\Files\FileRemediationService;
 use Vtinnovations\ContaoSecuritySuite\Files\FileSecurityOverview;
@@ -65,6 +66,15 @@ class FilesModule extends BackendModule
             foreach ($view->findings() as $ff) {
                 if (FileFinding::KIND_SENSITIVE === $ff->kind) {
                     $fileActions[$ff->path] = $svc->isRemediable($ff->path);
+                } elseif (\in_array($ff->kind, [FileFinding::KIND_SUSPICIOUS, FileFinding::KIND_MIME_MISMATCH], true)) {
+                    $fileActions[$ff->path] = $svc->isRemediable($ff->path, FileRemediationService::SCOPE_CONTENT);
+                }
+            }
+
+            // A file ADDED since the baseline can be quarantined too (never "accepted" implicitly).
+            foreach ($view->changes() as $change) {
+                if (FileChange::ADDED === $change->type) {
+                    $fileActions[$change->path] = $svc->isRemediable($change->path, FileRemediationService::SCOPE_CONTENT);
                 }
             }
         } catch (\Throwable) {

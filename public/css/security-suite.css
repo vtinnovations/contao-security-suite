@@ -263,6 +263,16 @@ html[data-color-scheme="dark"] .secsuite {
     color: var(--ss-muted);
 }
 
+.secsuite-pagehead__meta .secsuite-meta-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ss-muted);
+    text-decoration: none;
+}
+.secsuite-pagehead__meta .secsuite-meta-link:hover { color: var(--ss-text); }
+.secsuite-pagehead__meta .secsuite-meta-link svg { width: 13px; height: 13px; }
+
 .secsuite-pagehead__actions {
     display: flex;
     flex-direction: column;

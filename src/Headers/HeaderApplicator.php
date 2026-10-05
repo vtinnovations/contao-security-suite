@@ -40,16 +40,25 @@ final class HeaderApplicator
         private readonly Clock $clock,
         private readonly ?CacheTagManager $cacheTagManager = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
     ) {
+    }
+
+    /** Defence in depth: header configuration is Pro, whichever caller reaches it (null = not gated). */
+    private function mustBePro(): void
+    {
+        $this->entitlement?->mustAllow(\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy::SECURITY_MODULES);
     }
 
     public function saveDraft(int $pageId, string $preset, AppHeaderPolicy $policy, string $actor): void
     {
+        $this->mustBePro();
         $this->configs->saveDraft($pageId, $preset, $this->resolvePolicy($preset, $policy), $actor);
     }
 
     public function apply(int $pageId, string $preset, AppHeaderPolicy $policy, string $actor): HeaderActionResult
     {
+        $this->mustBePro();
         $root = $this->requireRoot($pageId);
         $before = $this->configs->forPage($pageId);
         $effective = $this->resolvePolicy($preset, $policy);
@@ -71,6 +80,7 @@ final class HeaderApplicator
 
     public function disable(int $pageId, string $actor): HeaderActionResult
     {
+        $this->mustBePro();
         $root = $this->requireRoot($pageId);
         $this->configs->markUnmanaged($pageId, $actor);
         $this->invalidate($pageId);

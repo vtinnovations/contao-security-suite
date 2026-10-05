@@ -30,7 +30,8 @@
 		<div class="secsuite-statstrip">
 			<span class="secsuite-stat" data-token="positive"><span class="secsuite-stat__value">{{ plan.safe|length }}</span><span class="secsuite-stat__label">{{ rl.planSafeHead }}</span></span>
 			<span class="secsuite-stat" data-token="warning"><span class="secsuite-stat__value">{{ plan.confirm|length }}</span><span class="secsuite-stat__label">{{ rl.planConfirmHead }}</span></span>
-			<span class="secsuite-stat" data-token="neutral"><span class="secsuite-stat__value">{{ plan.manual|length }}</span><span class="secsuite-stat__label">{{ rl.planManualHead }}</span></span>
+			<span class="secsuite-stat" data-token="info"><span class="secsuite-stat__value">{{ plan.review|length }}</span><span class="secsuite-stat__label">{{ rl.planReviewHead }}</span></span>
+			<span class="secsuite-stat" data-token="neutral"><span class="secsuite-stat__value">{{ plan.manualOnly|length }}</span><span class="secsuite-stat__label">{{ rl.planManualHead }}</span></span>
 		</div>
 
 		{% if not plan.hasAnythingToFix %}
@@ -79,14 +80,28 @@
 			</form>
 		{% endif %}
 
-		{% if plan.manual is not empty %}
-			<p class="secsuite-section-label">{{ i.icon('module-events') }} {{ rl.planManualHead }}</p>
+		{% if plan.review is not empty %}
+			<p class="secsuite-section-label">{{ i.icon('arrow-right') }} {{ rl.planReviewHead }}</p>
 			<ul class="secsuite-evidence">
-				{% for item in plan.manual %}
+				{% for item in plan.review %}
 					<li>
 						<b>{{ item.finding.title }}</b>
 						<span class="secsuite-badge" data-token="{{ item.class.token }}">{{ rl.class[item.class.value] ?? item.class.value }}</span>
 						{% if item.ineligibleReason %} — {{ item.ineligibleReason }}{% endif %}
+						{% if item.assistUrl %}<a class="secsuite-card__link" href="{{ item.assistUrl }}">{{ (item.assistLabelKey and rl.label[item.assistLabelKey] is defined) ? rl.label[item.assistLabelKey] : rl.label.openInstructions }}</a>{% endif %}
+					</li>
+				{% endfor %}
+			</ul>
+		{% endif %}
+
+		{% if plan.manualOnly is not empty %}
+			<p class="secsuite-section-label">{{ i.icon('module-events') }} {{ rl.planManualHead }}</p>
+			<ul class="secsuite-evidence">
+				{% for item in plan.manualOnly %}
+					<li>
+						<b>{{ item.finding.title }}</b>
+						<span class="secsuite-badge" data-token="{{ item.class.token }}">{{ rl.class[item.class.value] ?? item.class.value }}</span>
+						{% if item.manualReason %} — {{ item.manualReason }}{% elseif item.ineligibleReason %} — {{ item.ineligibleReason }}{% endif %}
 					</li>
 				{% endfor %}
 			</ul>

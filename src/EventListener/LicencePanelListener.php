@@ -264,6 +264,8 @@ class LicencePanelListener
 
         return match ($state->reason) {
             EditionState::MISSING             => $this->label($labels, 'secsuite_lic_state_none', 'No active licence'),
+            EditionState::REVOKED            => $this->label($labels, 'secsuite_lic_state_revoked', 'Pro licence withdrawn for this installation'),
+            EditionState::LEASE_EXPIRED      => $this->label($labels, 'secsuite_lic_state_lease', 'Licence must be re-verified — choose "Update Licence"'),
             EditionState::REFRESH_REQUIRED    => $this->label($labels, 'secsuite_lic_state_refresh', 'Update required — choose "Update Licence"'),
             EditionState::EXPIRED             => $this->label($labels, 'secsuite_lic_state_expired', 'Licence expired'),
             EditionState::DOMAIN_MISMATCH     => $this->label($labels, 'secsuite_lic_state_domain', 'Licence is not bound to a domain configured here'),

@@ -271,19 +271,8 @@
 		{% endif %}
 	</section>
 
-	{# ---- login protection status ---- #}
-	<section class="secsuite-card" aria-labelledby="secsuite-login-protection-h">
-		<h3 class="secsuite-card__title" id="secsuite-login-protection-h">{{ p.protection.title }}</h3>
-		<div class="secsuite-callout" data-token="info">
-			{{ i.icon('discipline-monitor') }}
-			<div>{{ p.protection.suiteMonitorOnly }}<br>{{ p.protection.contaoThrottling }}</div>
-		</div>
-		<div class="secsuite-control" data-token="neutral">
-			<span class="secsuite-control__name">{{ i.icon('discipline-protect') }} {{ p.protection.ipBlocking }}</span>
-			<span class="secsuite-control__state">{{ p.protection.ipBlockingNote }}</span>
-			<span class="secsuite-control__foot">
-				<span class="secsuite-badge" data-token="neutral">{{ p.protection.ipBlockingNotConfigured }}</span>
-			</span>
-		</div>
-	</section>
+	{# ---- Active Protection (backend-login protection) ---- #}
+	{% if protection is defined and protection %}
+		{% include "@Contao/security_suite/_protection.html.twig" with {pv: protection, labels: labels, moduleKey: moduleKey} only %}
+	{% endif %}
 {% endblock %}

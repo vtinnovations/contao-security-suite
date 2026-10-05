@@ -40,6 +40,12 @@ final class FileRemediationService
     /** Relative to the project root — outside every document root, never served. */
     public const QUARANTINE_DIR = 'var/contao_security_suite/quarantine';
 
+    /** Document-root scope (sensitive exposures): only below public/ or web/. */
+    public const SCOPE_PUBLIC = 'public';
+
+    /** Content scope (suspicious / disguised uploads): also the project-level files/ upload directory. */
+    public const SCOPE_CONTENT = 'content';
+
     /**
      * Files that may sit in a public directory legitimately and that the site
      * needs there. A sensitive-file pattern should never match these, but this
@@ -53,7 +59,23 @@ final class FileRemediationService
     public function __construct(
         private readonly string $projectDir,
         private readonly ?LoggerInterface $logger = null,
+        private readonly \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText $text = new \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText(),
+        private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
     ) {
+    }
+
+    /** Defence in depth: moving, deleting or chmod-ing a file is Pro, whichever caller reaches it (null = not gated). */
+    private function mustBePro(): void
+    {
+        $this->entitlement?->mustAllow(\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy::REMEDIATION);
+    }
+
+    /**
+     * @param list<scalar|null> $params
+     */
+    private function t(string $key, array $params = []): string
+    {
+        return $this->text->t($key, $params);
     }
 
     /**
@@ -61,9 +83,9 @@ final class FileRemediationService
      * safely move or delete. Callers pass paths that the current scan flagged as
      * {@see FileFinding::KIND_SENSITIVE}; this adds the filesystem safety checks.
      */
-    public function isRemediable(string $relPath): bool
+    public function isRemediable(string $relPath, string $scope = self::SCOPE_PUBLIC): bool
     {
-        return null !== $this->resolveSafe($relPath);
+        return null !== $this->resolveSafe($relPath, $scope);
     }
 
     /**
@@ -74,18 +96,19 @@ final class FileRemediationService
      *
      * @throws FileRemediationException
      */
-    public function quarantine(string $relPath, string $actor): array
+    public function quarantine(string $relPath, string $actor, string $scope = self::SCOPE_PUBLIC): array
     {
-        $abs = $this->resolveSafe($relPath) ?? throw new FileRemediationException(\sprintf('"%s" is not a file the Security Suite may move.', $relPath));
+        $this->mustBePro();
+        $abs = $this->resolveSafe($relPath, $scope) ?? throw new FileRemediationException($this->t('fileService.notMovable', [$relPath]));
 
         $dir = $this->quarantineDir();
 
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
-            throw new FileRemediationException('The quarantine directory could not be created. Check that var/ is writable, or delete the file instead.');
+            throw new FileRemediationException($this->t('fileService.quarantineCreate'));
         }
 
         if (!is_writable($dir)) {
-            throw new FileRemediationException('The quarantine directory is not writable. Check the permissions on var/, or delete the file instead.');
+            throw new FileRemediationException($this->t('fileService.quarantineWritable'));
         }
 
         $stored = $this->storedName($relPath);
@@ -108,12 +131,12 @@ final class FileRemediationService
                 @unlink($target);
                 @unlink($target.'.json');
 
-                throw new FileRemediationException('The file could not be moved out of the web root.');
+                throw new FileRemediationException($this->t('fileService.moveFailed'));
             }
         }
 
         if (file_exists($abs)) {
-            throw new FileRemediationException('The file is still present at its original location after the move.');
+            throw new FileRemediationException($this->t('fileService.stillPresent'));
         }
 
         $this->logger?->info('Security Suite quarantined an exposed file.', ['original' => $relPath, 'stored' => $stored, 'actor' => $actor]);
@@ -126,12 +149,13 @@ final class FileRemediationService
      *
      * @throws FileRemediationException
      */
-    public function delete(string $relPath, string $actor): void
+    public function delete(string $relPath, string $actor, string $scope = self::SCOPE_PUBLIC): void
     {
-        $abs = $this->resolveSafe($relPath) ?? throw new FileRemediationException(\sprintf('"%s" is not a file the Security Suite may delete.', $relPath));
+        $this->mustBePro();
+        $abs = $this->resolveSafe($relPath, $scope) ?? throw new FileRemediationException($this->t('fileService.notDeletable', [$relPath]));
 
         if (!@unlink($abs) || file_exists($abs)) {
-            throw new FileRemediationException('The file could not be deleted. Check the filesystem permissions.');
+            throw new FileRemediationException($this->t('fileService.deleteFailed'));
         }
 
         $this->logger?->notice('Security Suite deleted an exposed file.', ['path' => $relPath, 'actor' => $actor]);
@@ -145,6 +169,7 @@ final class FileRemediationService
      */
     public function restore(string $storedName, string $originalRelPath, string $actor): void
     {
+        $this->mustBePro();
         $source = $this->quarantineDir().'/'.basename($storedName);
         $sourceReal = realpath($source);
 
@@ -177,6 +202,112 @@ final class FileRemediationService
         $this->logger?->info('Security Suite restored a quarantined file.', ['path' => $originalRelPath, 'actor' => $actor]);
     }
 
+    /**
+     * Remove the world-writable bit from exactly one file the current scan flagged.
+     *
+     * Only `o+w` is cleared (the mode ANDed with ~0002): owner and group bits are kept, so a
+     * hosting setup that relies on group write keeps working. A symlink, a directory, a path
+     * outside the audited project directories or a file we cannot stat is refused — the service
+     * never walks a tree and never chmods anything the caller did not name.
+     *
+     * @return array{path: string, from: string, to: string} the previous and new octal mode (for rollback)
+     *
+     * @throws FileRemediationException
+     */
+    public function hardenPermissions(string $relPath, string $actor): array
+    {
+        $this->mustBePro();
+        $abs = $this->resolvePermissionTarget($relPath) ?? throw new FileRemediationException(\sprintf('"%s" is not a file whose permissions the Security Suite may change.', $relPath));
+
+        clearstatcache(true, $abs);
+        $perms = @fileperms($abs);
+
+        if (false === $perms) {
+            throw new FileRemediationException('The file permissions could not be read.');
+        }
+
+        $from = $perms & 0777;
+        $to = $from & ~0002;
+
+        if ($from === $to) {
+            return ['path' => $relPath, 'from' => decoct($from), 'to' => decoct($to)];
+        }
+
+        if (!@chmod($abs, $to)) {
+            throw new FileRemediationException('The permissions could not be changed. The web-server user may not own this file.');
+        }
+
+        clearstatcache(true, $abs);
+
+        if ((@fileperms($abs) & 0002) !== 0) {
+            throw new FileRemediationException('The file is still world-writable after the change.');
+        }
+
+        $this->logger?->info('Security Suite removed world-write from a file.', ['path' => $relPath, 'from' => decoct($from), 'to' => decoct($to), 'actor' => $actor]);
+
+        return ['path' => $relPath, 'from' => decoct($from), 'to' => decoct($to)];
+    }
+
+    /**
+     * Put back the exact mode a previous {@see self::hardenPermissions()} recorded.
+     *
+     * @throws FileRemediationException
+     */
+    public function restorePermissions(string $relPath, string $octalMode, string $actor): void
+    {
+        $this->mustBePro();
+        $abs = $this->resolvePermissionTarget($relPath) ?? throw new FileRemediationException('The file is no longer available.');
+
+        if (!preg_match('/^[0-7]{3,4}$/', $octalMode) || !@chmod($abs, (int) octdec($octalMode))) {
+            throw new FileRemediationException('The previous permissions could not be restored.');
+        }
+
+        $this->logger?->info('Security Suite restored file permissions.', ['path' => $relPath, 'mode' => $octalMode, 'actor' => $actor]);
+    }
+
+    /** Whether the file still has the world-write bit (for verification). */
+    public function isWorldWritable(string $relPath): bool
+    {
+        $abs = $this->projectRoot().'/'.$relPath;
+        clearstatcache(true, $abs);
+        $perms = @fileperms($abs);
+
+        return false !== $perms && ($perms & 0002) !== 0;
+    }
+
+    public function canHardenPermissions(string $relPath): bool
+    {
+        return null !== $this->resolvePermissionTarget($relPath);
+    }
+
+    private function resolvePermissionTarget(string $relPath): ?string
+    {
+        if (!$this->isSafeRelPath($relPath)) {
+            return null;
+        }
+
+        $abs = $this->projectRoot().'/'.$relPath;
+
+        if (is_link($abs)) {
+            return null;
+        }
+
+        $real = realpath($abs);
+
+        if (false === $real || !is_file($real) || !str_starts_with(str_replace('\\', '/', $real), $this->projectRoot().'/')) {
+            return null;
+        }
+
+        // Never touch dependencies, caches or VCS metadata — only what the scan scope covers.
+        foreach (['vendor/', 'var/', '.git/', 'node_modules/'] as $forbidden) {
+            if (str_starts_with($relPath, $forbidden)) {
+                return null;
+            }
+        }
+
+        return $real;
+    }
+
     public function quarantineDir(): string
     {
         return $this->projectRoot().'/'.self::QUARANTINE_DIR;
@@ -186,14 +317,16 @@ final class FileRemediationService
      * The absolute path of the file, if it passes every safety check; null
      * otherwise. This is the single gate for both operations.
      */
-    private function resolveSafe(string $relPath): ?string
+    private function resolveSafe(string $relPath, string $scope = self::SCOPE_PUBLIC): ?string
     {
         if (!$this->isSafeRelPath($relPath)) {
             return null;
         }
 
-        // Only files below a document root are in scope for this remediation.
-        if (!str_starts_with($relPath, 'public/') && !str_starts_with($relPath, 'web/')) {
+        $prefixes = self::SCOPE_CONTENT === $scope ? ['public/', 'web/', 'files/'] : ['public/', 'web/'];
+
+        // Only files below a document root (or, for the content scope, the upload directory) are in scope.
+        if ([] === array_filter($prefixes, static fn (string $p): bool => str_starts_with($relPath, $p))) {
             return null;
         }
 

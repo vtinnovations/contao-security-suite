@@ -23,7 +23,7 @@ use Vtinnovations\ContaoSecuritySuite\Persistence\CspConfigRepository;
 use Vtinnovations\ContaoSecuritySuite\Persistence\FindingRecord;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationApplication;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationEligibility;
-use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationHandler;
+use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationPreview;
 
 /**
@@ -43,14 +43,16 @@ use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationPreview;
  * blindly could drop a required third-party origin, so it must be reviewed in
  * the CSP module first.
  */
-final class CspBaselineRemediationHandler implements RemediationHandler
+final class CspBaselineRemediationHandler extends AbstractRemediationHandler
 {
     public function __construct(
         private readonly SiteRootProvider $roots,
         private readonly CspConfigRepository $configs,
         private readonly CspApplicator $applicator,
         private readonly CspPolicyBuilder $builder,
+        ?RemediationText $text = null,
     ) {
+        $this->useText($text);
     }
 
     public function key(): string
@@ -81,35 +83,36 @@ final class CspBaselineRemediationHandler implements RemediationHandler
         return new RemediationPreview(
             class: RemediationClass::AutoConfirm,
             currentState: [] === $targets
-                ? 'Every website root already enforces a Content Security Policy.'
-                : \sprintf('%d website root(s) do not enforce a Content Security Policy: %s', \count($targets), implode(', ', $targets)),
-            proposedState: 'The Security Suite enables an enforcing CSP for these roots — the safe Security Suite baseline for a root with no policy, or the root\'s own saved Security Suite configuration re-compiled in enforced mode. Report-only mode and violation logging are switched off.',
-            whyItHelps: 'A Content Security Policy is the strongest defence against cross-site scripting and content injection. Report-only mode measures but does not block; an enforcing policy actually stops disallowed resources.',
-            compatibilityImpact: 'Moderate. A strict policy can block an inline script or a third-party widget that was not declared. The Security Suite baseline allows the sources a stock Contao site needs; review each root in the CSP module and add any extra origins your site uses.',
+                ? $this->t('cspBaseline.currentNone')
+                : $this->t('cspBaseline.current', [\count($targets), implode(', ', $targets)]),
+            proposedState: $this->t('cspBaseline.proposed'),
+            whyItHelps: $this->t('cspBaseline.why'),
+            compatibilityImpact: $this->t('cspBaseline.compat'),
             rollbackAvailable: true,
             changes: array_map(
-                static fn (SiteRoot $r): string => \sprintf('%s: enable and enforce a Content Security Policy', $r->label()),
+                fn (SiteRoot $r): string => $this->t('cspBaseline.change', [$r->label()]),
                 $assessment['targets'],
             ),
+            verification: $this->t('cspBaseline.verify'),
         );
     }
 
     public function canRun(FindingRecord $finding): RemediationEligibility
     {
         if ([] === $this->roots->roots()) {
-            return RemediationEligibility::no('There are no website roots to configure a CSP for.');
+            return RemediationEligibility::no($this->t('cspBaseline.noRoots'));
         }
 
         $assessment = $this->assess();
 
         if ([] !== $assessment['review']) {
             return RemediationEligibility::no(
-                'These website roots already send a Content Security Policy the Security Suite did not write — review them in the CSP module first: '.implode(', ', $assessment['review']),
+                $this->t('cspBaseline.review', [implode(', ', $assessment['review'])]),
             );
         }
 
         if ([] === $assessment['targets']) {
-            return RemediationEligibility::no('Every website root already enforces a Content Security Policy.');
+            return RemediationEligibility::no($this->t('cspBaseline.currentNone'));
         }
 
         return RemediationEligibility::yes();
@@ -120,7 +123,7 @@ final class CspBaselineRemediationHandler implements RemediationHandler
         $assessment = $this->assess();
 
         if ([] !== $assessment['review'] || [] === $assessment['targets']) {
-            return RemediationApplication::noop('Nothing could be applied automatically.');
+            return RemediationApplication::noop($this->t('cspBaseline.nothing'));
         }
 
         $changes = [];
@@ -142,11 +145,11 @@ final class CspBaselineRemediationHandler implements RemediationHandler
             $this->applicator->apply($root->id, $actor);
 
             $applied[] = ['pageId' => $root->id, 'wasEnabled' => $root->enableCsp];
-            $changes[] = \sprintf('%s: enforcing Content Security Policy enabled', $root->label());
+            $changes[] = $this->t('cspBaseline.applied', [$root->label()]);
         }
 
         return new RemediationApplication(
-            summary: \sprintf('Enabled an enforcing Content Security Policy on %d website root(s).', \count($applied)),
+            summary: $this->t('cspBaseline.summary', [\count($applied)]),
             changes: $changes,
             rollbackAvailable: true,
             snapshot: ['roots' => $applied],

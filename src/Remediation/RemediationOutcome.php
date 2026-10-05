@@ -25,6 +25,8 @@ final readonly class RemediationOutcome
     public const NOT_ELIGIBLE = 'not_eligible';
     public const SKIPPED_MANUAL = 'skipped_manual';
     public const ROLLED_BACK = 'rolled_back';
+    /** The change is written and read back, but its runtime effect is only visible after the next scan. */
+    public const APPLIED_PENDING = 'applied_pending';
 
     /**
      * @param list<string> $changes
@@ -42,7 +44,7 @@ final readonly class RemediationOutcome
 
     public function succeeded(): bool
     {
-        return self::FIXED === $this->status || self::ALREADY_RESOLVED === $this->status;
+        return self::FIXED === $this->status || self::ALREADY_RESOLVED === $this->status || self::APPLIED_PENDING === $this->status;
     }
 
     public function needsManualAction(): bool

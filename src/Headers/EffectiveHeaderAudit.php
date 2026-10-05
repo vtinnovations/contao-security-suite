@@ -68,6 +68,37 @@ final class EffectiveHeaderAudit
     }
 
     /**
+     * Forget the per-request probe results so the next {@see self::results()} performs fresh
+     * requests. Remediation verification uses this: a fix must be proven against the response
+     * the site sends *now*, not the one cached earlier in the same request.
+     */
+    public function refresh(): void
+    {
+        $this->results = null;
+    }
+
+    /**
+     * The last stored observation per root (written by the previous audit scan) — no network
+     * access. Used where a screen or a capability check must not issue live requests.
+     *
+     * @return array<int, ObservedHeaders>
+     */
+    public function cachedResults(): array
+    {
+        $out = [];
+
+        foreach ($this->roots->roots() as $root) {
+            $snapshot = $this->snapshots->latest(HeaderOverview::SNAPSHOT_KIND, (string) $root->id);
+
+            $out[$root->id] = null !== $snapshot
+                ? ObservedHeaders::fromArray($snapshot->payload)
+                : ObservedHeaders::unavailable('', 'No audit scan has fetched this root\'s live response yet.');
+        }
+
+        return $out;
+    }
+
+    /**
      * The headers the Suite / Contao intends to send for a root.
      *
      * @return array<string, string>

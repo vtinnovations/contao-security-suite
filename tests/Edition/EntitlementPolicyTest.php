@@ -48,11 +48,13 @@ final class EntitlementPolicyTest extends TestCase
         return new EntitlementPolicy($this->factory->resolver($this->connection, $recordBytes, $servedHost));
     }
 
-    public function testNoLicenceResolvesToFree(): void
+    public function testNoLicenceIsUnlicensedNotFree(): void
     {
         $policy = $this->policy(null);
 
-        self::assertTrue($policy->isFree());
+        self::assertTrue($policy->isUnlicensed(), 'no valid signed licence is NOT the Free edition');
+        self::assertFalse($policy->isFree());
+        self::assertFalse($policy->canAnalyse());
         self::assertFalse($policy->isPro());
         self::assertTrue($policy->allowsDashboard());
         self::assertFalse($policy->allows(EntitlementPolicy::SECURITY_MODULES));
@@ -60,6 +62,24 @@ final class EntitlementPolicyTest extends TestCase
         self::assertFalse($policy->allows(EntitlementPolicy::REPORTS));
         self::assertFalse($policy->allows(EntitlementPolicy::SETTINGS));
         self::assertSame('unlicensed', $policy->statusKey());
+    }
+
+    public function testAnalysisNeedsAValidFreeOrProLicence(): void
+    {
+        self::assertFalse($this->policy(null)->canAnalyse());
+        self::assertFalse($this->policy(null)->allows(EntitlementPolicy::ANALYSE));
+        self::assertFalse($this->policy('not even json')->canAnalyse());
+        self::assertTrue($this->policy($this->factory->recordBytes([], 'free'))->canAnalyse());
+        self::assertTrue($this->policy($this->factory->recordBytes([], 'free'))->isFree());
+        self::assertFalse($this->policy($this->factory->recordBytes([], 'free'))->canUsePro());
+        self::assertTrue($this->policy($this->factory->recordBytes())->canAnalyse());
+        self::assertTrue($this->policy($this->factory->recordBytes())->canUsePro());
+        self::assertFalse($this->policy($this->factory->recordBytes())->isFree(), 'a valid Pro licence is not "Free"');
+        // a lapsed Pro whose signed free_available keeps the Free feature set may analyse
+        self::assertTrue($this->policy($this->factory->recordBytes(['license_lifetime' => false, 'license_expires_at' => time() - 10, 'free_available' => true]))->canAnalyse());
+        // a withdrawn or foreign-domain licence may not
+        self::assertFalse($this->policy($this->factory->recordBytes(['validation_status' => 'revoked']))->canAnalyse());
+        self::assertFalse($this->policy($this->factory->recordBytes(['license_domain' => 'other.example', 'license_domains' => ['other.example']]))->canAnalyse());
     }
 
     public function testAValidProRecordResolvesToPro(): void
@@ -99,7 +119,9 @@ final class EntitlementPolicyTest extends TestCase
             'trial',
         ));
 
-        self::assertTrue($policy->isFree());
+        self::assertTrue($policy->isUnlicensed(), 'no valid signed licence is NOT the Free edition');
+        self::assertFalse($policy->isFree());
+        self::assertFalse($policy->canAnalyse());
         self::assertSame('expired', $policy->statusKey());
     }
 
@@ -122,16 +144,22 @@ final class EntitlementPolicyTest extends TestCase
             'license_domains' => ['not-this-instance.example'],
         ]));
 
-        self::assertTrue($policy->isFree());
+        self::assertTrue($policy->isUnlicensed(), 'no valid signed licence is NOT the Free edition');
+        self::assertFalse($policy->isFree());
+        self::assertFalse($policy->canAnalyse());
         self::assertSame('domain_mismatch', $policy->statusKey());
     }
 
-    public function testARevokedRecordIsFree(): void
+    public function testARevokedRecordIsFreeAndReportsAsRevoked(): void
     {
         $policy = $this->policy($this->factory->recordBytes(['validation_status' => 'revoked']));
 
-        self::assertTrue($policy->isFree());
-        self::assertSame('invalid', $policy->statusKey());
+        self::assertTrue($policy->isUnlicensed(), 'no valid signed licence is NOT the Free edition');
+        self::assertFalse($policy->isFree());
+        self::assertFalse($policy->canAnalyse());
+        self::assertFalse($policy->isPro());
+        self::assertSame('revoked', $policy->statusKey());
+        self::assertFalse($policy->allows(EntitlementPolicy::REMEDIATION));
     }
 
     public function testATamperedSignatureIsFree(): void
@@ -141,7 +169,9 @@ final class EntitlementPolicyTest extends TestCase
 
         $policy = $this->policy($tampered);
 
-        self::assertTrue($policy->isFree());
+        self::assertTrue($policy->isUnlicensed(), 'no valid signed licence is NOT the Free edition');
+        self::assertFalse($policy->isFree());
+        self::assertFalse($policy->canAnalyse());
         self::assertSame('invalid', $policy->statusKey());
     }
 
@@ -149,7 +179,9 @@ final class EntitlementPolicyTest extends TestCase
     {
         $policy = $this->policy($this->factory->legacyRecordBytes());
 
-        self::assertTrue($policy->isFree());
+        self::assertTrue($policy->isUnlicensed(), 'no valid signed licence is NOT the Free edition');
+        self::assertFalse($policy->isFree());
+        self::assertFalse($policy->canAnalyse());
         self::assertSame('refresh_required', $policy->statusKey());
     }
 
@@ -157,7 +189,9 @@ final class EntitlementPolicyTest extends TestCase
     {
         $policy = EntitlementPolicy::free();
 
-        self::assertTrue($policy->isFree());
+        self::assertTrue($policy->isUnlicensed(), 'no valid signed licence is NOT the Free edition');
+        self::assertFalse($policy->isFree());
+        self::assertFalse($policy->canAnalyse());
         self::assertTrue($policy->allowsDashboard());
         self::assertFalse($policy->allows(EntitlementPolicy::REMEDIATION));
     }

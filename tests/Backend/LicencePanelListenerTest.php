@@ -27,6 +27,7 @@ use Vtinnovations\ContaoSecuritySuite\Edition\VendorExchange;
 use Vtinnovations\ContaoSecuritySuite\EventListener\LicencePanelListener;
 use Vtinnovations\ContaoSecuritySuite\Persistence\EditionNotes;
 use Vtinnovations\ContaoSecuritySuite\Persistence\EditionRecordStore;
+use Vtinnovations\ContaoSecuritySuite\Persistence\EditionTombstone;
 use Vtinnovations\ContaoSecuritySuite\Persistence\ExchangeJournal;
 use Vtinnovations\ContaoSecuritySuite\Security\CanonicalForm;
 use Vtinnovations\ContaoSecuritySuite\Security\SealedPackageReader;
@@ -80,6 +81,7 @@ final class LicencePanelListenerTest extends TestCase
             new ExchangeJournal($this->factory->tempDir()),
             $hosts,
             $anchors,
+            new EditionTombstone($this->factory->tempDir()),
         );
 
         $entry = new SessionEntryNotice(new SignalTransport(), $resolver, $hosts, new RequestStack());

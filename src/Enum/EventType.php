@@ -58,6 +58,43 @@ enum EventType: string
     case RemediationRolledBack = 'remediation_rolled_back';
     case BulkRemediationCompleted = 'bulk_remediation_completed';
 
+    // ---- Active Protection (backend-login protection) --------------------
+    case SourceRateLimited = 'source_rate_limited';
+    case SourceAutoBlocked = 'source_auto_blocked';
+    case SourceManualBlocked = 'source_manual_blocked';
+    case SourceUnblocked = 'source_unblocked';
+    case SourceTrusted = 'source_trusted';
+    case SourceUntrusted = 'source_untrusted';
+    case PasswordSprayBlocked = 'password_spray_blocked';
+    case AttackModeEnabled = 'attack_mode_enabled';
+    case AttackModeDisabled = 'attack_mode_disabled';
+    case ProtectedLoginRejected = 'protected_login_rejected';
+    case MaliciousPathProbe = 'malicious_path_probe';
+    case ProbeAttackDetected = 'probe_attack_detected';
+    case SourceReputationEscalated = 'source_reputation_escalated';
+    case FrontendRateLimited = 'frontend_rate_limited';
+    case PasswordResetRateLimited = 'password_reset_rate_limited';
+    case DangerousUploadBlocked = 'dangerous_upload_blocked';
+    case NotificationSent = 'notification_sent';
+    case NotificationSuppressed = 'notification_suppressed';
+    case RepeatOffenderDetected = 'repeat_offender_detected';
+    case ChallengeRequired = 'challenge_required';
+    case ChallengePassed = 'challenge_passed';
+    case ChallengeFailed = 'challenge_failed';
+    case SessionStarted = 'session_started';
+    case SessionAnomalyDetected = 'session_anomaly_detected';
+    case SessionTerminated = 'session_terminated';
+    case BackendLockdownEnabled = 'backend_lockdown_enabled';
+    case BackendLockdownDisabled = 'backend_lockdown_disabled';
+    case BackendLockdownRejectedRequest = 'backend_lockdown_rejected_request';
+    case ExternalBlockQueued = 'external_block_queued';
+    case ExternalBlockConfirmed = 'external_block_confirmed';
+    case ExternalBlockFailed = 'external_block_failed';
+    case ThreatIntelligenceEnriched = 'threat_intelligence_enriched';
+    case ThreatIntelligenceFailed = 'threat_intelligence_failed';
+    case SensitivePathDenied = 'sensitive_path_denied';
+    case EvidenceExported = 'evidence_exported';
+
     public function icon(): string
     {
         return match ($this) {
@@ -78,6 +115,15 @@ enum EventType: string
             self::FindingResolved, self::RemediationApplied => 'severity-success',
             self::RemediationFailed => 'severity-high',
             self::RemediationRolledBack, self::BulkRemediationCompleted => 'discipline-protect',
+            self::SourceAutoBlocked, self::SourceManualBlocked, self::PasswordSprayBlocked,
+            self::ProtectedLoginRejected, self::AttackModeEnabled => 'discipline-protect',
+            self::SourceRateLimited => 'event-login-failed',
+            self::MaliciousPathProbe, self::ProbeAttackDetected, self::DangerousUploadBlocked => 'discipline-protect',
+            self::FrontendRateLimited, self::PasswordResetRateLimited => 'event-suspicious',
+            self::NotificationSent, self::NotificationSuppressed => 'module-settings',
+            self::SourceReputationEscalated, self::RepeatOffenderDetected => 'discipline-protect',
+            self::ChallengeRequired, self::ChallengePassed, self::ChallengeFailed, self::SessionStarted, self::SessionAnomalyDetected, self::SessionTerminated, self::BackendLockdownEnabled, self::BackendLockdownDisabled, self::BackendLockdownRejectedRequest, self::ExternalBlockQueued, self::ExternalBlockConfirmed, self::ExternalBlockFailed, self::ThreatIntelligenceEnriched, self::ThreatIntelligenceFailed, self::SensitivePathDenied, self::EvidenceExported => 'discipline-protect',
+            self::SourceUnblocked, self::SourceTrusted, self::SourceUntrusted, self::AttackModeDisabled => 'severity-info',
             self::FindingOpened, self::FindingReopened, self::FindingIgnored, self::FindingRiskAccepted, self::FindingRiskExpired, self::AdvisoryPublished => 'module-issues',
         };
     }
@@ -86,7 +132,14 @@ enum EventType: string
     {
         return match ($this) {
             self::RequestBlocked, self::RemediationApplied, self::RemediationFailed,
-            self::RemediationRolledBack, self::BulkRemediationCompleted => SecurityDiscipline::Protect,
+            self::RemediationRolledBack, self::BulkRemediationCompleted,
+            self::SourceRateLimited, self::SourceAutoBlocked, self::SourceManualBlocked,
+            self::SourceUnblocked, self::SourceTrusted, self::SourceUntrusted, self::PasswordSprayBlocked,
+            self::AttackModeEnabled, self::AttackModeDisabled, self::ProtectedLoginRejected,
+            self::MaliciousPathProbe, self::ProbeAttackDetected, self::SourceReputationEscalated,
+            self::FrontendRateLimited, self::PasswordResetRateLimited, self::DangerousUploadBlocked,
+            self::NotificationSent, self::NotificationSuppressed, self::RepeatOffenderDetected,
+            self::ChallengeRequired, self::ChallengePassed, self::ChallengeFailed, self::SessionStarted, self::SessionAnomalyDetected, self::SessionTerminated, self::BackendLockdownEnabled, self::BackendLockdownDisabled, self::BackendLockdownRejectedRequest, self::ExternalBlockQueued, self::ExternalBlockConfirmed, self::ExternalBlockFailed, self::ThreatIntelligenceEnriched, self::ThreatIntelligenceFailed, self::SensitivePathDenied, self::EvidenceExported => SecurityDiscipline::Protect,
             self::ScanStarted, self::ScanCompleted, self::ScanFailed,
             self::FindingOpened, self::FindingResolved, self::FindingReopened,
             self::FindingIgnored, self::FindingRiskAccepted, self::FindingRiskExpired,
@@ -121,6 +174,13 @@ enum EventType: string
             self::SystemConditionDetected => 'system',
             self::RemediationApplied, self::RemediationFailed, self::RemediationRolledBack,
             self::BulkRemediationCompleted => 'remediation',
+            self::SourceRateLimited, self::SourceAutoBlocked, self::SourceManualBlocked,
+            self::SourceUnblocked, self::SourceTrusted, self::SourceUntrusted, self::PasswordSprayBlocked,
+            self::AttackModeEnabled, self::AttackModeDisabled, self::ProtectedLoginRejected => 'protection',
+            self::MaliciousPathProbe, self::ProbeAttackDetected, self::SourceReputationEscalated,
+            self::FrontendRateLimited, self::PasswordResetRateLimited, self::DangerousUploadBlocked,
+            self::NotificationSent, self::NotificationSuppressed, self::RepeatOffenderDetected,
+            self::ChallengeRequired, self::ChallengePassed, self::ChallengeFailed, self::SessionStarted, self::SessionAnomalyDetected, self::SessionTerminated, self::BackendLockdownEnabled, self::BackendLockdownDisabled, self::BackendLockdownRejectedRequest, self::ExternalBlockQueued, self::ExternalBlockConfirmed, self::ExternalBlockFailed, self::ThreatIntelligenceEnriched, self::ThreatIntelligenceFailed, self::SensitivePathDenied, self::EvidenceExported => 'protection',
         };
     }
 
@@ -132,6 +192,6 @@ enum EventType: string
      */
     public static function implementedFamilies(): array
     {
-        return ['authentication', 'scan', 'finding', 'csp', 'configuration', 'file', 'extension', 'report', 'system', 'remediation'];
+        return ['authentication', 'scan', 'finding', 'csp', 'configuration', 'file', 'extension', 'report', 'system', 'remediation', 'protection'];
     }
 }

@@ -95,7 +95,7 @@ final class CspController
                 default => throw new AccessDeniedException('Unknown CSP action.'),
             };
         } catch (CspException $e) {
-            Message::addError($e->getMessage());
+            Message::addError('' !== $e->key ? \sprintf($this->translate($e->key), ...$e->params) : $e->getMessage());
         } catch (\Throwable $e) {
             $this->logger?->error('Security Suite CSP action failed.', ['action' => $action, 'site' => $site, 'message' => $e->getMessage()]);
             Message::addError($this->translate('errorGeneric'));
@@ -112,8 +112,10 @@ final class CspController
 
     private function apply(Request $request, int $site, string $actor): void
     {
-        $this->applicator->saveDraft($site, $this->buildRequest($request), $actor);
-        $result = $this->applicator->apply($site, $actor);
+        $build = $this->buildRequest($request);
+        $this->applicator->saveDraft($site, $build, $actor);
+        // The very request that was just previewed and saved is the one compiled and written.
+        $result = $this->applicator->apply($site, $actor, $build);
 
         Message::addConfirmation(\sprintf(
             $this->translate($result->wasNewlyEnabled ? 'appliedEnabled' : 'appliedUpdated'),
@@ -162,6 +164,10 @@ final class CspController
 
         return $messages[$key] ?? match ($key) {
             'errorNotRoot' => 'The selected page is not a Contao website root.',
+            'errorNoRoot' => 'No website root was selected.',
+            'errorInvalidPolicy' => 'The compiled Content Security Policy is not valid and was not applied.',
+            'errorNoBackup' => 'There is no previous CSP configuration recorded for website root %d.',
+            'errorVerification' => 'The native CSP of website root %d did not match the generated policy after writing; nothing was changed.',
             'errorGeneric' => 'The Content Security Policy could not be updated. See the application log for details.',
             'savedDraft' => 'The CSP configuration draft was saved. Review the generated policy, then apply it.',
             'appliedEnabled' => 'Content Security Policy enabled and applied for "%s".',

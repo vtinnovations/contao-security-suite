@@ -31,6 +31,9 @@ final class UserAccessOverview
     /** More active administrators than this is worth a review. */
     private const ADMIN_COUNT_THRESHOLD = 5;
 
+    /** Usernames that are common attack targets; this is guidance, not a vulnerability verdict. */
+    private const PREDICTABLE_ADMIN_NAMES = ['admin', 'administrator', 'root', 'contao', 'webmaster'];
+
     public function __construct(
         private readonly BackendAccountDirectory $accounts,
         private readonly BackendGroupDirectory $groups,
@@ -273,8 +276,20 @@ final class UserAccessOverview
     {
         $concerns = [];
         $activeAdmins = array_values(array_filter($accounts, static fn (BackendAccount $a): bool => $a->isAdmin && $a->isActive));
+        $targeted = [];
+        foreach ($this->events->topTargetedUsernames($this->clock->now()->modify('-30 days'), 20) as $row) {
+            $targeted[mb_strtolower((string) $row['username'])] = (int) $row['attempts'];
+        }
 
         foreach ($accounts as $a) {
+            $username = mb_strtolower($a->username);
+            if ($a->isAdmin && $a->isActive && \in_array($username, self::PREDICTABLE_ADMIN_NAMES, true)) {
+                $isTargeted = ($targeted[$username] ?? 0) >= 20;
+                $severity = (!$a->hasTwoFactor || $isTargeted) ? Severity::High : Severity::Medium;
+                $concerns[] = new AccountConcern('predictable_admin', $severity, $a->displayName(),
+                    'Predictable administrator username “'.$a->username.'” is a common attack target. Consider renaming it; this is hardening guidance, not a claim that the account is compromised.', $a->id);
+            }
+
             if ($a->isAdmin && $a->isActive && !$a->hasTwoFactor && !$enforce2fa) {
                 $concerns[] = new AccountConcern('admin_no_2fa', Severity::High, $a->displayName(),
                     'Active administrator account without two-factor authentication.', $a->id);

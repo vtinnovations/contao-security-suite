@@ -133,6 +133,16 @@ final class ContainerCompilesTest extends TestCase
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Remediation\RemediationVerifier::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Controller\Backend\RemediationController::class));
 
+        // Remediation completion pass: every handler and every guidance source is registered, and
+        // the registries receive them through their tagged iterators.
+        self::assertCount(15, $container->findTaggedServiceIds('contao_security_suite.remediation_handler'));
+        self::assertCount(6, $container->findTaggedServiceIds('contao_security_suite.guidance_source'));
+        self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Remediation\GuidanceRegistry::class));
+        self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText::class));
+        self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\System\UserIniFile::class));
+        self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Extensions\ComposerRunner::class));
+        self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\EventListener\PhpVersionHeaderListener::class));
+
         // V&T.ONE Free/Pro licensing stage.
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Edition\EditionResolver::class));
@@ -145,10 +155,12 @@ final class ContainerCompilesTest extends TestCase
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Security\DeliveryAuthenticator::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Site\HostInventory::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Persistence\EditionRecordStore::class));
+        self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Persistence\EditionTombstone::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Persistence\ExchangeJournal::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\EventListener\LicencePanelListener::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\EventListener\DeferredSignalListener::class));
         self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Controller\RecordDeliveryController::class));
+        self::assertTrue($container->has(\Vtinnovations\ContaoSecuritySuite\Cron\EditionRefreshCron::class));
     }
 
     public function testEveryRemediationHandlerIsRegisteredAndTagged(): void

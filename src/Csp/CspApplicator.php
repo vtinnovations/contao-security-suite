@@ -57,7 +57,14 @@ final class CspApplicator
         private readonly Clock $clock,
         private readonly ?CacheTagManager $cacheTagManager = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
     ) {
+    }
+
+    /** Defence in depth: the policy-writing operations are Pro, whichever caller reaches them (null = not gated). */
+    private function mustBePro(): void
+    {
+        $this->entitlement?->mustAllow(\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy::SECURITY_MODULES);
     }
 
     /**
@@ -66,6 +73,7 @@ final class CspApplicator
      */
     public function saveDraft(int $pageId, CspBuildRequest $request, string $actor): CspBuildResult
     {
+        $this->mustBePro();
         $this->requireRoot($pageId);
         $this->configs->saveDraft($pageId, $request, $actor);
 
@@ -76,12 +84,15 @@ final class CspApplicator
      * Compile the saved editor state for a root, validate it, and write it into
      * the native `tl_page` CSP fields (enforced, reporting/logging off).
      */
-    public function apply(int $pageId, string $actor): CspActionResult
+    public function apply(int $pageId, string $actor, ?CspBuildRequest $request = null): CspActionResult
     {
+        $this->mustBePro();
         $root = $this->requireRoot($pageId);
         $config = $this->configs->forPage($pageId);
 
-        $build = $this->builder->build($config->toBuildRequest());
+        // ONE compiled policy: the request the administrator just previewed (when given) or the saved
+        // configuration — the very object whose header string is written below.
+        $build = $this->builder->build($request ?? $config->toBuildRequest());
 
         if (!$build->isValid()) {
             throw CspException::invalidPolicy($build->blockingIssues() ?: $build->issues);
@@ -93,6 +104,8 @@ final class CspApplicator
         $this->connection->transactional(function () use ($pageId, $root, $config, $policy, $actor): void {
             $this->backups->capture($pageId, $root->nativeState(), CspBackupRecord::REASON_BEFORE_APPLY, $config->managed, $actor);
 
+            // Applying the policy IS enabling the feature: the administrator never has to tick Contao's own
+            // "enable CSP" checkbox first. Native fields only (enableCsp, csp, cspReportOnly, cspReportLog).
             $this->writeNativeCsp($pageId, [
                 'enableCsp' => 1,
                 'csp' => $policy,
@@ -101,8 +114,17 @@ final class CspApplicator
             ]);
 
             $this->configs->markApplied($pageId, $policy, $actor);
+
+            // Re-read the native row INSIDE the transaction and prove it holds exactly what was meant to be
+            // written: a success message never rests on "the query ran". A mismatch rolls everything back.
+            $row = $this->connection->fetchAssociative('SELECT enableCsp, csp, cspReportOnly, cspReportLog FROM tl_page WHERE id = :id AND type = \'root\'', ['id' => $pageId]);
+
+            if (false === $row || !(bool) $row['enableCsp'] || (string) $row['csp'] !== $policy || (bool) $row['cspReportOnly'] || (bool) $row['cspReportLog']) {
+                throw CspException::verificationFailed($pageId);
+            }
         });
 
+        $this->roots->reset();
         $this->invalidateCache($pageId);
 
         $event = $wasEnabled ? EventType::CspChanged : EventType::CspEnabled;
@@ -122,6 +144,7 @@ final class CspApplicator
      */
     public function disable(int $pageId, string $actor): CspActionResult
     {
+        $this->mustBePro();
         $root = $this->requireRoot($pageId);
         $config = $this->configs->forPage($pageId);
 
@@ -143,6 +166,7 @@ final class CspApplicator
      */
     public function restore(int $pageId, string $actor): CspActionResult
     {
+        $this->mustBePro();
         $root = $this->requireRoot($pageId);
         $backup = $this->backups->originalFor($pageId) ?? throw CspException::noBackup($pageId);
         $config = $this->configs->forPage($pageId);
@@ -162,6 +186,43 @@ final class CspApplicator
         $this->recordEvent(EventType::CspRestored, $root, $actor, ['restoredFrom' => $backup->takenAt->format('c')]);
 
         return new CspActionResult(EventType::CspRestored, $root, $backup->prevCsp, false);
+    }
+
+    /**
+     * Put one root back into an exact previous state: the native `tl_page` CSP fields and the
+     * Security Suite editor configuration, as recorded by a remediation just before it changed
+     * them. Unlike {@see self::restore()} (which returns to the earliest pre-Security-Suite
+     * state) this undoes only the last change.
+     *
+     * @param array{enableCsp: bool, csp: string, cspReportOnly: bool, cspReportLog: bool} $nativeState
+     */
+    public function revertTo(int $pageId, array $nativeState, CspBuildRequest $previousRequest, bool $wasManaged, string $actor): CspActionResult
+    {
+        $this->mustBePro();
+        $root = $this->requireRoot($pageId);
+        $config = $this->configs->forPage($pageId);
+
+        $this->connection->transactional(function () use ($pageId, $root, $nativeState, $previousRequest, $wasManaged, $config, $actor): void {
+            $this->backups->capture($pageId, $root->nativeState(), CspBackupRecord::REASON_BEFORE_RESTORE, $config->managed, $actor);
+            $this->writeNativeCsp($pageId, [
+                'enableCsp' => $nativeState['enableCsp'] ? 1 : 0,
+                'csp' => $nativeState['csp'],
+                'cspReportOnly' => $nativeState['cspReportOnly'] ? 1 : 0,
+                'cspReportLog' => $nativeState['cspReportLog'] ? 1 : 0,
+            ]);
+            $this->configs->saveDraft($pageId, $previousRequest, $actor);
+
+            if (!$wasManaged) {
+                $this->configs->markUnmanaged($pageId, $actor);
+            } else {
+                $this->configs->markApplied($pageId, $nativeState['csp'], $actor);
+            }
+        });
+
+        $this->invalidateCache($pageId);
+        $this->recordEvent(EventType::CspRestored, $root, $actor, ['restoredFrom' => 'remediation rollback']);
+
+        return new CspActionResult(EventType::CspRestored, $root, $nativeState['csp'], false);
     }
 
     private function requireRoot(int $pageId): SiteRoot

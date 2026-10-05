@@ -75,6 +75,8 @@ class DashboardModule extends BackendModule
         $statusKey = $entitlement->statusKey();
 
         $this->Template->licencePro = $entitlement->isPro();
+        // Unlicensed is NOT Free: without a valid signed Free or Pro licence no audit scan may be started.
+        $this->Template->licenceCanAnalyse = $entitlement->canAnalyse();
         $this->Template->licence = $licence;
         $this->Template->licenceStatusKey = $statusKey;
         $this->Template->licenceStatusLabel = (string) (
@@ -91,5 +93,11 @@ class DashboardModule extends BackendModule
         // Global "Fix all issues" dialog payload + one-shot result flash (#7, #12).
         $this->Template->remediationSummary = $entitlement->isPro() ? $this->globalRemediationSummary() : null;
         $this->Template->remediationResult = $this->remediationResultFlash();
+
+        try {
+            $this->Template->protection = $container->get(\Vtinnovations\ContaoSecuritySuite\Protection\ProtectionOverview::class)->build();
+        } catch (\Throwable) {
+            $this->Template->protection = null;
+        }
     }
 }

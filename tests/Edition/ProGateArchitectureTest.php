@@ -35,7 +35,7 @@ final class ProGateArchitectureTest extends TestCase
     private const PRO_CONTROLLERS = [
         'CspController', 'HeaderController', 'FileBaselineController', 'SettingsController',
         'ReportExportController', 'EventExportController', 'FindingActionController',
-        'RemediationController',
+        'RemediationController', 'FileActionController', 'ProtectionController',
     ];
 
     /** @dataProvider proModules */
@@ -91,11 +91,15 @@ final class ProGateArchitectureTest extends TestCase
         self::assertStringNotContainsString('guardPro(', $source);
     }
 
-    public function testTheScanTriggerStaysAvailableToFree(): void
+    public function testTheScanTriggerNeedsALicenceButNotPro(): void
     {
-        // Scanning is the analysis engine behind the Free dashboard, so the scan controller
-        // deliberately carries no entitlement gate.
-        self::assertStringNotContainsString('entitlement', $this->read('Controller/Backend/ScanController.php'));
+        // Scanning is the Free product — but a signed Free (or Pro) licence is required. The scan
+        // controller therefore checks canAnalyse(), never the Pro-only capabilities.
+        $source = $this->read('Controller/Backend/ScanController.php');
+
+        self::assertStringContainsString('$this->entitlement->canAnalyse()', $source);
+        self::assertStringNotContainsString('isPro()', $source);
+        self::assertStringNotContainsString('EntitlementPolicy::REMEDIATION', $source);
     }
 
     public function testTheCoordinatorAcceptsTheEntitlementService(): void
@@ -107,14 +111,25 @@ final class ProGateArchitectureTest extends TestCase
         self::assertStringContainsString('remediationLocked()', $source);
     }
 
-    public function testTheAnalysisEngineIsNeverEntitlementGated(): void
+    public function testTheAnalysisEngineIsGatedByAValidFreeOrProLicenceAtItsOwnBoundary(): void
     {
-        foreach (['Scan/ScanRunner.php', 'Scan/ScoringService.php', 'Persistence/FindingRepository.php', 'Persistence/SecurityEventRepository.php', 'Persistence/RetentionService.php', 'Command/ScanCommand.php', 'Cron/ScheduledScanCron.php'] as $relative) {
-            self::assertStringNotContainsString(
-                'EntitlementPolicy',
-                $this->read($relative),
-                $relative.' is part of the Free analysis engine and must not be gated',
-            );
+        // The scan service itself refuses an unlicensed installation, so no entry point can bypass it.
+        $runner = $this->read('Scan/ScanRunner.php');
+        self::assertStringContainsString('EntitlementPolicy::ANALYSE', $runner);
+        self::assertStringContainsString('mustAllow(', $runner);
+
+        // The scan controller, the CLI command and the cron all handle the refusal explicitly.
+        self::assertStringContainsString('canAnalyse()', $this->read('Controller/Backend/ScanController.php'));
+        self::assertStringContainsString('EntitlementDeniedException', $this->read('Command/ScanCommand.php'));
+        self::assertStringContainsString('EntitlementDeniedException', $this->read('Cron/ScheduledScanCron.php'));
+    }
+
+    public function testDataMaintenanceAndStorageStayUngated(): void
+    {
+        // Retention / history keeping must keep working whatever the licence state: stored findings,
+        // events and history are never deleted or locked because a licence lapsed.
+        foreach (['Scan/ScoringService.php', 'Persistence/FindingRepository.php', 'Persistence/SecurityEventRepository.php', 'Persistence/RetentionService.php'] as $relative) {
+            self::assertStringNotContainsString('EntitlementPolicy', $this->read($relative), $relative);
         }
     }
 

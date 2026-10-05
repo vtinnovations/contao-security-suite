@@ -1,7 +1,6 @@
 {
     "name": "vtinnovations/contao-security-suite",
-    "description": "Contao-native security monitoring, auditing and hardening suite with a modern backend security console.",
-    "version": "dev-main",
+    "description": "Contao-Erweiterung zur zentralen Analyse, Überwachung und Behebung sicherheitsrelevanter Konfigurationen, Anmeldeaktivitäten, HTTP-Header, CSP, Dateien, Benutzerrechte und Erweiterungen.",
     "type": "contao-bundle",
     "license": "proprietary",
     "keywords": [

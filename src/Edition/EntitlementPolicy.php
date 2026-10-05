@@ -22,17 +22,21 @@ namespace Vtinnovations\ContaoSecuritySuite\Edition;
  * a POST controller, the remediation coordinator, a CLI command) asks its own question here, so
  * removing any single check does not open the rest.
  *
- * There are exactly two effective editions:
+ * A SIGNED VALID LICENCE IS REQUIRED FOR EVERY EDITION. There are three states:
  *
- *   FREE  — no valid Pro record, or a signed Free record. The Security Dashboard and the whole
- *           analysis engine behind it (audit scan, scoring, findings, events, retention) stay
- *           available: a licence problem must never leave an administrator without their security
- *           posture. Nothing that changes site configuration is available.
- *   PRO   — a valid signed `pro` (or unexpired `trial`) record bound to a domain configured here.
- *           Every tab, every remediation action, every export.
+ *   UNLICENSED — no valid signed record at all (none stored, invalid, revoked, expired without a Free
+ *                entitlement, domain mismatch, …). Nothing is *run*: no audit scan, no remediation, no
+ *                Pro area. The dashboard still opens and says a licence is required; previously stored
+ *                findings, events and history are only read, never deleted.
+ *   FREE       — a valid signed Free record (or a lapsed Pro record whose signed `free_available`
+ *                keeps the documented Free feature set). The Security Dashboard and the analysis
+ *                behind it (audit scan, scoring, findings) work; nothing that changes site
+ *                configuration does.
+ *   PRO        — a valid signed `pro` (or unexpired `trial`) record bound to a domain configured here.
+ *                Every tab, every remediation action, every export.
  *
- * Failure is fail-safe. If evaluation throws for any reason the result is FREE — the Security Suite
- * backend is never taken down by a licence problem.
+ * {@see self::canAnalyse()} = valid Free OR valid Pro; {@see self::canUsePro()} = valid Pro.
+ * Failure is fail-safe in the *restrictive* direction: if evaluation throws, nothing is licensed.
  */
 final class EntitlementPolicy
 {
@@ -41,6 +45,9 @@ final class EntitlementPolicy
 
     /** Individual Fix, section Fix All, Dashboard Fix All and rollback. */
     public const REMEDIATION = 'remediation';
+
+    /** Running an audit scan (manual, CLI, scheduled): any valid signed licence, Free or Pro. */
+    public const ANALYSE = 'analyse';
 
     /** The Reports tab and its CSV / print exports. */
     public const REPORTS = 'reports';
@@ -99,16 +106,37 @@ final class EntitlementPolicy
         return $state->valid && $state->isPaid();
     }
 
-    /** The effective edition: everything that is not Pro is Free. */
+    /** A valid signed Free licence is in force (a valid Pro licence is *not* "Free"). */
     public function isFree(): bool
     {
-        return !$this->isPro();
+        $state = $this->state();
+
+        return $state->valid && !$state->isPaid();
+    }
+
+    /** No valid signed licence of any edition. Unlicensed is NOT Free. */
+    public function isUnlicensed(): bool
+    {
+        return !$this->state()->valid;
+    }
+
+    /** May an audit scan run? Valid Free OR valid Pro — never an unlicensed installation. */
+    public function canAnalyse(): bool
+    {
+        return $this->state()->valid;
+    }
+
+    /** May Pro capabilities be used? Valid Pro only. */
+    public function canUsePro(): bool
+    {
+        return $this->isPro();
     }
 
     /** True when a Pro capability is granted, by its code. */
     public function allows(string $capability): bool
     {
         return match ($capability) {
+            self::ANALYSE => $this->canAnalyse(),
             self::SECURITY_MODULES, self::REMEDIATION, self::REPORTS, self::SETTINGS => $this->isPro(),
             default => false,
         };
@@ -147,6 +175,8 @@ final class EntitlementPolicy
 
         return match ($state->reason) {
             EditionState::MISSING              => 'unlicensed',
+            EditionState::REVOKED             => 'revoked',
+            EditionState::LEASE_EXPIRED       => 'lease_expired',
             EditionState::REFRESH_REQUIRED     => 'refresh_required',
             EditionState::EXPIRED              => 'expired',
             EditionState::NOT_STARTED          => 'not_started',

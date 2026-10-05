@@ -30,6 +30,7 @@ final readonly class RemediationBulkResult
         public int $verificationFailed,
         public int $alreadyResolved,
         public int $skipped,
+        public int $pending = 0,
     ) {
     }
 
@@ -45,6 +46,7 @@ final readonly class RemediationBulkResult
             verificationFailed: $count(RemediationOutcome::VERIFICATION_FAILED),
             alreadyResolved: $count(RemediationOutcome::ALREADY_RESOLVED),
             skipped: $count(RemediationOutcome::SKIPPED_MANUAL) + $count(RemediationOutcome::NOT_ELIGIBLE),
+            pending: $count(RemediationOutcome::APPLIED_PENDING),
         );
     }
 

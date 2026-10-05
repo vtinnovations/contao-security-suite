@@ -100,7 +100,9 @@
      *   cancelLabel  {string}
      *   fix          {string[]}  bullet list of what will be fixed
      *   manual       {string[]}  bullet list of what needs a person
+     *   confirmItems {string[]}  bullet list of fixes that need the confirmation the dialog itself provides
      *   fixHead      {string}
+     *   confirmHead  {string}
      *   manualHead   {string}
      *   warning      {string}
      *   tone         {string}   data-token value for the icon ('warning' default)
@@ -124,6 +126,7 @@
         d.setAttribute('data-token', opts.tone || 'warning');
 
         buildList(d.querySelector('[data-secsuite-dialog-fix]'), d.querySelector('[data-secsuite-dialog-fix-head]'), opts.fixHead, opts.fix);
+        buildList(d.querySelector('[data-secsuite-dialog-confirmitems]'), d.querySelector('[data-secsuite-dialog-confirmitems-head]'), opts.confirmHead, opts.confirmItems);
         buildList(d.querySelector('[data-secsuite-dialog-review]'), d.querySelector('[data-secsuite-dialog-review-head]'), opts.reviewHead, opts.review);
         buildList(d.querySelector('[data-secsuite-dialog-manual]'), d.querySelector('[data-secsuite-dialog-manual-head]'), opts.manualHead, opts.manual);
 
@@ -202,7 +205,16 @@
                             hidden.value = el.value;
                             el.form.appendChild(hidden);
                         }
-                        el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit();
+                        // The clicked button is the submitter: its formaction / formmethod must survive the
+                        // confirmation, otherwise e.g. "Apply to website root" would silently post to "save".
+                        if (el.form.requestSubmit) {
+                            el.form.requestSubmit(el);
+                        } else {
+                            if (el.getAttribute('formaction')) {
+                                el.form.action = el.getAttribute('formaction');
+                            }
+                            el.form.submit();
+                        }
                     } else if (el.tagName === 'A' && el.href) {
                         window.location.href = el.href;
                     } else {
@@ -240,6 +252,8 @@
                 fixHead: payload.fixHead || '',
                 manualHead: payload.manualHead || '',
                 reviewHead: payload.reviewHead || '',
+                confirmHead: payload.confirmHead || '',
+                confirmItems: payload.confirm || [],
                 fix: payload.fix || [],
                 manual: payload.manual || [],
                 review: payload.review || [],

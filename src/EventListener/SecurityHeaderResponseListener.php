@@ -19,6 +19,7 @@ use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Vtinnovations\ContaoSecuritySuite\Csp\SiteRoot;
 use Vtinnovations\ContaoSecuritySuite\Csp\SiteRootProvider;
 use Vtinnovations\ContaoSecuritySuite\Headers\HeaderConfigRepository;
+use Vtinnovations\ContaoSecuritySuite\Headers\HstsHeader;
 
 /**
  * Injects the Security Suite's application-level security headers on frontend
@@ -39,6 +40,7 @@ final class SecurityHeaderResponseListener
         private readonly HeaderConfigRepository $configs,
         private readonly SiteRootProvider $roots,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
     ) {
     }
 
@@ -46,6 +48,12 @@ final class SecurityHeaderResponseListener
     {
         try {
             if (!$this->scopeMatcher->isFrontendMainRequest($event)) {
+                return;
+            }
+
+            // The header policy is a Pro configuration: once the licence is not a valid Pro one the suite stops
+            // sending it and the response is exactly what Contao / the web server would send (null = not gated).
+            if (null !== $this->entitlement && !$this->entitlement->isPro()) {
                 return;
             }
 
@@ -67,7 +75,14 @@ final class SecurityHeaderResponseListener
 
             $response = $event->getResponse();
 
+            $secure = $event->getRequest()->isSecure();
+
             foreach ($config->policy->compile() as $name => $value) {
+                // HSTS is only meaningful (and only allowed) on a secure response.
+                if (!$secure && 0 === strcasecmp($name, HstsHeader::NAME)) {
+                    continue;
+                }
+
                 if (!$response->headers->has($name)) {
                     $response->headers->set($name, $value);
                 }

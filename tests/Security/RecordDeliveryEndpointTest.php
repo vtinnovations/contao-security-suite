@@ -153,6 +153,94 @@ final class RecordDeliveryEndpointTest extends TestCase
         self::assertSame(5, json_decode((string) $wireup['store']->readRecord(), true)['license_version']);
     }
 
+    public function testASignedRevocationIsAppliedAndDisablesEntitlement(): void
+    {
+        // Installed: a valid Pro record at version 5.
+        $wireup = $this->factory->deliveryController($this->connection, $this->factory->recordBytes(['license_version' => 5]));
+
+        self::assertTrue($wireup['resolver']->state()->valid, 'precondition: Pro is active');
+
+        // Delivered: a signed revocation at version 6. The target host is removed from the new
+        // authorised set — license_domain is deliberately absent from license_domains.
+        $response = $this->send($wireup, ['domain' => SignedRecordFactory::HOST], [
+            'license_version' => 6,
+            'validation_status' => 'revoked',
+            'license_domain' => SignedRecordFactory::HOST,
+            'license_domains' => [SignedRecordFactory::SECOND],
+        ]);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('"status":"updated"', (string) $response->getContent());
+
+        $wireup['resolver']->reset();
+        $state = $wireup['resolver']->state();
+
+        self::assertFalse($state->valid, 'entitlement must be withdrawn');
+        self::assertFalse($state->isPaid());
+        self::assertSame('revoked', $state->reason);
+        self::assertSame(6, $wireup['tombstone']->version());
+    }
+
+    public function testARestoredOlderValidRecordCannotUndoARevocation(): void
+    {
+        $wireup = $this->factory->deliveryController($this->connection, $this->factory->recordBytes(['license_version' => 5]));
+
+        $this->send($wireup, ['domain' => SignedRecordFactory::HOST], [
+            'license_version' => 6,
+            'validation_status' => 'revoked',
+            'license_domain' => SignedRecordFactory::HOST,
+            'license_domains' => [SignedRecordFactory::SECOND],
+        ]);
+
+        // An administrator drops the historically valid version-5 record back into place from a
+        // backup. The signature on it is genuine; the tombstone must still hold the line.
+        file_put_contents(
+            $wireup['dir'] . '/var/contao_security_suite/state/record.json',
+            $this->factory->recordBytes(['license_version' => 5]),
+        );
+        $wireup['resolver']->reset();
+
+        $state = $wireup['resolver']->state();
+
+        self::assertFalse($state->valid, 'an older valid backup must not restore Pro after a revocation');
+        self::assertSame('revoked', $state->reason);
+    }
+
+    public function testADomainTransferDisablesTheOldInstallationAndEnablesTheNew(): void
+    {
+        // Two installations of the same product. "A" is served at example.com, "B" at
+        // staging.example.com. Both roots exist in this test database.
+        SqliteDatabase::addRoot($this->connection, SignedRecordFactory::SECOND);
+
+        $a = $this->factory->deliveryController($this->connection, $this->factory->recordBytes(['license_version' => 9]), servedHost: SignedRecordFactory::HOST);
+        $b = $this->factory->deliveryController($this->connection, null, servedHost: SignedRecordFactory::SECOND);
+
+        // One new authoritative version (10) produces two installation-targeted payloads: A is
+        // revoked and dropped from the set, B becomes the sole authorised host.
+        $aResponse = $this->send($a, ['domain' => SignedRecordFactory::HOST], [
+            'license_version' => 10,
+            'validation_status' => 'revoked',
+            'license_domain' => SignedRecordFactory::HOST,
+            'license_domains' => [SignedRecordFactory::SECOND],
+        ]);
+        $bResponse = $this->send($b, ['domain' => SignedRecordFactory::SECOND], [
+            'license_version' => 10,
+            'license_domain' => SignedRecordFactory::SECOND,
+            'license_domains' => [SignedRecordFactory::SECOND],
+        ]);
+
+        self::assertStringContainsString('"status":"updated"', (string) $aResponse->getContent());
+        self::assertStringContainsString('"status":"updated"', (string) $bResponse->getContent());
+
+        $a['resolver']->reset();
+        $b['resolver']->reset();
+
+        self::assertFalse($a['resolver']->state()->valid, 'A must lose Pro');
+        self::assertSame('revoked', $a['resolver']->state()->reason);
+        self::assertTrue($b['resolver']->state()->valid, 'B must gain Pro');
+        self::assertTrue($b['resolver']->state()->isPaid());
+    }
+
     public function testHeaderBodyMetadataMustAgree(): void
     {
         $wireup = $this->factory->deliveryController($this->connection, $this->factory->recordBytes(['license_version' => 5]));

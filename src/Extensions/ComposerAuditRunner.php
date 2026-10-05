@@ -28,7 +28,7 @@ use Symfony\Component\Process\Process;
  * scan. Every failure mode (no Composer binary, offline, timeout, malformed
  * output) becomes AuditReport::UNAVAILABLE / FAILED — never a false "healthy".
  */
-final class ComposerAuditRunner
+class ComposerAuditRunner
 {
     private const TIMEOUT_SECONDS = 90;
 

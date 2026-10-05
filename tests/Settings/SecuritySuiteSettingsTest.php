@@ -115,6 +115,22 @@ final class SecuritySuiteSettingsTest extends TestCase
         self::assertSame(90, $this->settings()->retentionPolicy()->eventRetentionDays());
     }
 
+    public function testNotificationRecipientsAreValidatedAndNormalised(): void
+    {
+        $settings = $this->settings();
+        $result = $settings->update($this->payload($settings, [
+            SettingSchema::NOTIFICATION_RECIPIENTS => " admin@example.test;security@example.test ",
+        ]), 'admin');
+
+        self::assertFalse($result->hasErrors());
+        self::assertSame('admin@example.test, security@example.test', $this->settings()->get(SettingSchema::NOTIFICATION_RECIPIENTS));
+
+        $invalid = $this->settings()->update($this->payload($this->settings(), [
+            SettingSchema::NOTIFICATION_RECIPIENTS => 'not-an-address',
+        ]), 'admin');
+        self::assertNotEmpty($invalid->errors);
+    }
+
     public function testRetentionBoundsAreEnforced(): void
     {
         $schema = new SettingSchema(90);

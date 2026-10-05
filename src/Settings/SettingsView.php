@@ -35,6 +35,9 @@ final readonly class SettingsView
         public string $contaoCronCommand,
         public string $directScanCommand,
         public bool $storeAvailable,
+        public string $apacheHardeningSnippet = '',
+        public string $nginxHardeningSnippet = '',
+        public string $hardeningLimitation = '',
     ) {
     }
 

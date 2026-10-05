@@ -25,6 +25,8 @@ services:
             tags: ['contao_security_suite.check']
         Vtinnovations\ContaoSecuritySuite\Remediation\RemediationHandler:
             tags: ['contao_security_suite.remediation_handler']
+        Vtinnovations\ContaoSecuritySuite\Remediation\GuidanceSource:
+            tags: ['contao_security_suite.guidance_source']
 
     _defaults:
         autowire: true
@@ -37,13 +39,14 @@ services:
             $connection: '@database_connection'
             $projectDir: '%kernel.project_dir%'
             $httpClient: '@?http_client'
+            $secret: '%kernel.secret%'
 
     Vtinnovations\ContaoSecuritySuite\:
         resource: '../../*'
         # Value objects, enums, records and result structs are not services.
         exclude:
             - '../../{DependencyInjection,ContaoManager,Model,Enum,Navigation,Backend,VtinnovationsContaoSecuritySuiteBundle.php}'
-            - '../../{Resources,Dashboard/DashboardView.php,Dashboard/DashboardDataProviderInterface.php,Clock/Clock.php}'
+            - '../../{Resources,Dashboard/DashboardView.php,Dashboard/DashboardDataProviderInterface.php,Clock/Clock.php,Site/TlsProbeResult.php,Site/TlsProbeInterface.php}'
             - '../../{Dashboard/AuditSection.php,Dashboard/LoginSection.php,Dashboard/ControlSection.php}'
             - '../../{Check/CheckResult.php,Check/CheckCategory.php,Check/SecurityCheck.php}'
             - '../../{Scan/ScoreBreakdown.php,Scan/ScanSummary.php}'
@@ -62,13 +65,18 @@ services:
             - '../../Settings/{SettingType.php,SettingDefinition.php,SettingsUpdateResult.php,SettingsView.php}'
             - '../../System/{SystemFact.php,SystemReport.php}'
             - '../../Reports/{ReportType.php,ReportPeriod.php,ReportRequest.php,ReportSection.php,ReportView.php,ReportsView.php}'
-            - '../../Remediation/{RemediationApplication.php,RemediationEligibility.php,RemediationPreview.php,RemediationOutcome.php,RemediationFindingView.php,RemediationPlan.php,RemediationPlanItem.php,RemediationBulkResult.php,RemediationBusyException.php,RemediationCounts.php}'
+            - '../../Remediation/{RemediationApplication.php,RemediationEligibility.php,RemediationPreview.php,RemediationOutcome.php,RemediationFindingView.php,RemediationPlan.php,RemediationPlanItem.php,RemediationBulkResult.php,RemediationBusyException.php,RemediationCounts.php,RemediationVerification.php,RemediationGuidance.php}'
             # V&T.ONE licensing: value objects, the product-identity holder and the thrown exception.
             - '../../Edition/{EditionProfile.php,EditionState.php,EntitlementDeniedException.php}'
+            # Active Protection: value objects / immutable results.
+            - '../../Protection/{ProtectionConfig.php,ProtectionView.php,PreAuthDecision.php,IpBlockRecord.php,BlockOutcome.php,RequestDecision.php,ChallengePresentation.php,ChallengeVerification.php,SourceReputation.php,BackendSessionRecord.php,BackendLockdownState.php,ExternalActionResult.php,ExternalEnforcementRecord.php,ThreatIntelligenceResult.php,ThreatIntelligenceRecord.php}'
 
     # Shared time source. Tests pin the moment through this port.
     Vtinnovations\ContaoSecuritySuite\Clock\Clock:
         alias: Vtinnovations\ContaoSecuritySuite\Clock\SystemClock
+
+    Vtinnovations\ContaoSecuritySuite\Site\TlsProbeInterface:
+        alias: Vtinnovations\ContaoSecuritySuite\Site\OpenSslTlsProbe
 
     # Retention window and the login-intelligence thresholds are now derived from
     # the Settings store, so a change on the Settings screen genuinely changes
@@ -94,6 +102,11 @@ services:
     Vtinnovations\ContaoSecuritySuite\Remediation\RemediationRegistry:
         arguments:
             $handlers: !tagged_iterator contao_security_suite.remediation_handler
+
+    # Concrete, per-installation guidance for the findings the Suite cannot (fully) fix itself.
+    Vtinnovations\ContaoSecuritySuite\Remediation\GuidanceRegistry:
+        arguments:
+            $sources: !tagged_iterator contao_security_suite.guidance_source
 
     # Public: the Issues / section backend modules resolve these from the
     # container (Contao instantiates BE_MOD callbacks directly, not through DI).
@@ -247,6 +260,60 @@ services:
             $csrfTokenName: '%contao.csrf_token_name%'
         tags: ['controller.service_arguments']
 
+    # ---- Active Protection (backend-login protection) ------------------------
+
+    # The Login Security module resolves this from the container.
+    Vtinnovations\ContaoSecuritySuite\Protection\ProtectionOverview:
+        public: true
+
+    # Runs before Symfony's firewall (priority 8) so a blocked source is rejected
+    # with 429 + Retry-After before Contao's authenticator does any work; and
+    # after BackendLoginListener (priority 0) on a failure so the recorded attempt
+    # is counted before escalation.
+    Vtinnovations\ContaoSecuritySuite\EventListener\BackendLoginProtectionListener:
+        arguments:
+            $scopeMatcher: '@contao.routing.scope_matcher'
+            $translator: '@translator'
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onKernelRequest, priority: 9 }
+            - { name: kernel.event_listener, event: Symfony\Component\Security\Http\Event\LoginFailureEvent, method: onLoginFailure, priority: -16 }
+
+    # Stage 2 runs after the firewall has established the request context, but
+    # before Contao's controller. This lets upload handling distinguish an
+    # authenticated backend administrator from public uploads. It never replaces
+    # the Stage 1 backend authentication gate.
+    Vtinnovations\ContaoSecuritySuite\EventListener\StageTwoRequestListener:
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onKernelRequest, priority: 7 }
+
+    Vtinnovations\ContaoSecuritySuite\Protection\ChallengeProviderInterface:
+        alias: Vtinnovations\ContaoSecuritySuite\Protection\LocalChallengeProvider
+
+    Vtinnovations\ContaoSecuritySuite\EventListener\AdaptiveChallengeListener:
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onKernelRequest, priority: 10 }
+            - { name: kernel.event_listener, event: kernel.response, method: onKernelResponse, priority: -180 }
+
+    Vtinnovations\ContaoSecuritySuite\EventListener\BackendSessionSecurityListener:
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onKernelRequest, priority: 0 }
+            - { name: kernel.event_listener, event: Symfony\Component\Security\Http\Event\LoginSuccessEvent, method: onLoginSuccess, priority: -8 }
+            - { name: kernel.event_listener, event: Symfony\Component\Security\Http\Event\LogoutEvent, method: onLogout, priority: -8 }
+
+    Vtinnovations\ContaoSecuritySuite\Protection\BackendLockdownService: ~
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\ProtectionController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
+    Vtinnovations\ContaoSecuritySuite\Controller\Backend\IncidentEvidenceController:
+        public: true
+        arguments:
+            $csrfTokenName: '%contao.csrf_token_name%'
+        tags: ['controller.service_arguments']
+
     # Application-level security-header injection. Runs late so it can see (and
     # never overwrite) headers already set by Contao, the web server or a proxy.
     Vtinnovations\ContaoSecuritySuite\EventListener\SecurityHeaderResponseListener:
@@ -254,6 +321,11 @@ services:
             $scopeMatcher: '@contao.routing.scope_matcher'
         tags:
             - { name: kernel.event_listener, event: kernel.response, priority: -200 }
+
+    # Removes PHP's X-Powered-By header while the "Hide the PHP version header" setting is on.
+    Vtinnovations\ContaoSecuritySuite\EventListener\PhpVersionHeaderListener:
+        tags:
+            - { name: kernel.event_listener, event: kernel.response, priority: -250 }
 
     Vtinnovations\ContaoSecuritySuite\Controller\Backend\ScanController:
         public: true
@@ -282,12 +354,6 @@ services:
         arguments:
             $framework: '@contao.framework'
         tags: ['console.command']
-
-    Vtinnovations\ContaoSecuritySuite\EventListener\BackendAssetsListener:
-        arguments:
-            $scopeMatcher: '@contao.routing.scope_matcher'
-        tags:
-            - { name: kernel.event_listener, event: kernel.request, priority: -10 }
 
     # ---- V&T.ONE Free/Pro licensing --------------------------------------------
     #
@@ -325,6 +391,9 @@ services:
         public: true
 
     Vtinnovations\ContaoSecuritySuite\Persistence\EditionRecordStore:
+        public: true
+
+    Vtinnovations\ContaoSecuritySuite\Persistence\EditionTombstone:
         public: true
 
     Vtinnovations\ContaoSecuritySuite\Persistence\EditionNotes:

@@ -2,8 +2,11 @@
 
 <p><a href="Lizenzierung.md">Deutsche Fassung (primär)</a> · <strong>English (alternate)</strong> · <a href="../README.en.md">← README</a></p>
 
-The Contao Security Suite comes in two editions: **Free** and **Pro**. This document describes the
-editions, the licence states and the activation flow at the administrator level.
+The Contao Security Suite comes in two editions, **Free** and **Pro** — and **a signed, valid licence is
+required for every edition**. Having *no* licence is not the same as having a Free licence: an
+unlicensed installation runs nothing new (no audit scan, no remediation, no Pro area) until a valid Free
+or Pro licence is entered. Everything already recorded is kept. This document describes the editions,
+the licence states and the activation flow at the administrator level.
 
 ## Where the licence is entered
 
@@ -23,9 +26,17 @@ Contao settings.
 
 ## Editions
 
+### Unlicensed (no valid signed licence)
+
+No licence is stored, or the stored one is invalid, revoked, expired without a Free entitlement, bound to
+another domain or cannot be verified. The dashboard opens and says that a licence is required; the
+"Run audit scan" button is locked, and the scan is refused server-side as well (dashboard POST, the
+`security-suite:scan` command with exit code 5, scheduled scans). Nothing recorded earlier is deleted.
+
 ### Free
 
-Active when there is no valid Pro licence (or a signed Free licence).
+Active with a **valid signed Free licence** (or a lapsed Pro licence whose signed record keeps the Free
+feature set).
 
 **Available:**
 
@@ -54,19 +65,20 @@ licence.
 
 ## Entitlement matrix (administrator-visible)
 
-| Capability | Free | Pro |
-| ---------- | ---- | --- |
-| Security Dashboard and analysis engine | ✔ | ✔ |
-| Security score and findings summary | ✔ | ✔ |
-| `security-suite:scan`, retention crons | ✔ | ✔ |
-| "Security Issues" area (detail list, history) | – | ✔ |
-| Events, Login Security areas | – | ✔ |
-| CSP, HTTP Headers areas (configuration) | – | ✔ |
-| Users & Access, Files, Extensions, System areas | – | ✔ |
-| Reports area and CSV/print export | – | ✔ |
-| Settings area (Security Suite) and save | – | ✔ |
-| Individual Fix, section and dashboard "Fix all issues" | – | ✔ |
-| Rollback of a suite-owned change | – | ✔ |
+| Capability | Unlicensed | Free | Pro |
+| ---------- | ---------- | ---- | --- |
+| Dashboard opens (shows "licence required") | ✔ | ✔ | ✔ |
+| Audit scan (dashboard button, scan POST, `security-suite:scan`, scheduled scan) | – | ✔ | ✔ |
+| Security score and findings summary of recorded scans | ✔ | ✔ | ✔ |
+| Retention crons (data maintenance) | ✔ | ✔ | ✔ |
+| "Security Issues" area (detail list, history) | – | – | ✔ |
+| Events, Login Security areas | – | – | ✔ |
+| CSP, HTTP Headers areas (configuration) | – | – | ✔ |
+| Users & Access, Files, Extensions, System areas | – | – | ✔ |
+| Reports area and CSV/print export | – | – | ✔ |
+| Settings area (Security Suite) and save | – | – | ✔ |
+| Individual Fix, section and dashboard "Fix all issues" | – | – | ✔ |
+| Rollback of a suite-owned change | – | – | ✔ |
 
 Every one of these boundaries is enforced server-side. A hand-crafted request or a direct `do=`
 URL does not bypass licensing.
@@ -77,18 +89,20 @@ The "V‑T.ONE Licence management" section shows a short status text. The possib
 
 | State | Meaning | Effective edition |
 | ----- | ------- | ----------------- |
-| No active licence | No licence key is entered. | Free |
+| No active licence | No licence key is entered. | Unlicensed — no scan, no Pro |
 | Free licence active | A signed Free licence is entered. | Free |
 | Trial active | A trial record is valid and not yet expired. | Pro |
 | Pro licence active | A valid Pro record is bound to a domain configured here. | Pro |
 | Pro licence expired — Free features active | The Pro term has passed; the record explicitly authorises continued use of the Free feature set. | Free |
-| Update required | The record is authentic but predates the multi-domain fields. Choose "Update Licence". | Free (until updated) |
-| Licence expired | The Pro term has passed and there is no Free fallback. | Free |
-| Not yet valid | The licence start date is in the future. | Free (until the start date) |
-| Not bound to a domain configured here | The record is authentic, but none of its bound hosts is configured here. | Free |
-| No domain is configured for this installation | No root page carries a domain, so no licence can be matched. | Free |
-| This build cannot verify licences | The package was not installed from an official release. Reinstall it. | Free |
-| No valid licence | The entered record could not be verified. | Free |
+| Update required | The stored record is out of date. Choose "Update Licence". | Unlicensed (until updated) — no scan, no Pro |
+| Pro licence withdrawn for this installation | The vendor delivered a signed revocation (usually because the licence was moved to another domain). | Unlicensed — cannot be undone by restoring an older licence file — no scan, no Pro |
+| Licence must be re-verified | The re-verification deadline has passed and the vendor could not be reached. Choose "Update Licence". | Unlicensed (until re-verified) — no scan, no Pro |
+| Licence expired | The Pro term has passed and there is no Free fallback. | Unlicensed — no scan, no Pro |
+| Not yet valid | The licence start date is in the future. | Unlicensed (until the start date) — no scan, no Pro |
+| Not bound to a domain configured here | The record is genuine, but none of its bound hosts is configured here. | Unlicensed — no scan, no Pro |
+| No domain is configured for this installation | No root page carries a domain, so no licence can be matched. | Unlicensed — no scan, no Pro |
+| This build cannot verify licences | The package was not installed from an official release. Reinstall it. | Unlicensed — no scan, no Pro |
+| No valid licence | The entered record could not be verified. | Unlicensed — no scan, no Pro |
 
 ## Activation, update, removal
 
@@ -114,24 +128,45 @@ Without a configured domain the section reports this and activation is not possi
 
 - The regular check of whether a capability is allowed is done **locally and without a network
   call**.
-- The licence record is stored **outside the public web root** under
-  `var/contao_security_suite/`. That directory must be writable.
+- The licence data is stored **outside the public web root** in the suite's private runtime
+  directory under `var/`. That directory must be writable.
 - Trusted HTTPS vendor services are contacted **only** during the defined licence operations:
   activation, "Update Licence" and the vendor-initiated delivery of an updated record.
-- Exchanged licence data is signed and integrity-protected in transit. A package that cannot be
+- Exchanged licence data is authenticated and integrity-protected in transit. A package that cannot be
   verified for this installation is discarded; the installed licence is left unchanged.
 - The licence key is never returned to the browser – only its last characters are shown so an
   administrator can recognise which key is installed.
-- If evaluation fails, the restricted feature set is disabled (fallback to Free). Contao's
+- If evaluation fails, nothing is licensed (fail restrictive: no scan, no Pro features). Contao's
   operation is never interrupted by a licence problem.
 - An expired Pro term falls back to the Free feature set **only** when the effective record
   explicitly authorises that behaviour.
+
+## Revocation and domain transfer
+
+The vendor can withdraw Pro entitlement for an installation without waiting to be asked. This uses
+the same authenticated channel as a normal update — never an unauthenticated "disable" command.
+
+- When a licence is moved from domain A to domain B, one new licence version is issued: A receives a
+  revocation, B receives its valid record. A's Pro features lock on the next request; B's
+  unlock.
+- The highest licence version accepted here — grant **or** revocation — is stored durably. Restoring
+  an older, historically valid licence file from a backup does **not** bring Pro back after a
+  revocation.
+- If the push cannot be delivered (the installation is offline or blocks inbound requests), the
+  the licence carries a re-verification deadline: the entitlement must be re-verified against the
+  vendor within it. Past that point, with no successful re-verification, the installation is
+  unlicensed until a newer valid record is fetched. A licence without such a deadline is never taken
+  offline by an unreachable vendor.
+- The background `contao:cron` runner attempts the re-verification automatically once the last check
+  is stale; "Update Licence" does it on demand.
 
 ## Transitions
 
 | From | To | Behaviour |
 | ---- | -- | --------- |
 | Free | Pro | Tabs and remediation are unlocked; all analysis, history and data are preserved. |
-| Pro | Free (removed or expired) | Dashboard stays usable; Pro tabs and actions lock; findings, events, scans, baselines, configuration and history stay stored. |
+| Pro | Free (a Free licence is in force) | Dashboard stays usable and scans keep working; Pro tabs and actions lock; findings, events, scans, baselines, configuration and history stay stored. |
+| Free / Pro | Unlicensed (removed, expired, revoked, re-verification deadline passed, invalid) | Dashboard opens and says a licence is required; audit scans stop; Pro tabs and actions lock; findings, events, scans, baselines, configuration and history stay stored. |
+| Unlicensed | Free / Pro | Scanning (and, for Pro, everything else) works again. |
 
 Security Suite data is never deleted because of the licence state.

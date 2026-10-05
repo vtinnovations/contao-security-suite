@@ -14,11 +14,11 @@ declare(strict_types=1);
 namespace Vtinnovations\ContaoSecuritySuite\LoginSecurity;
 
 /**
- * A factual statement of what login protection is (and is not) in force.
+ * A factual statement of Contao's own backend-login behaviour and 2FA
+ * enforcement, used by the Login Security account section.
  *
- * This stage is MONITOR + AUDIT only: the Security Suite blocks nothing. IP
- * blocking is "Not configured" and its action is deferred, never a button that
- * does nothing. Contao's own backend login behaviour is reported as-is.
+ * The Security Suite's Active Protection status (enforcing / Attack Mode / block
+ * list) is a separate view model, {@see \Vtinnovations\ContaoSecuritySuite\Protection\ProtectionView}.
  */
 final readonly class LoginProtectionStatus
 {

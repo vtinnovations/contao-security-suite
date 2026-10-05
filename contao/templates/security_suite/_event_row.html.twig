@@ -39,7 +39,7 @@
 				<div><dt>{{ d.firstSeen }}</dt><dd>{{ e.firstSeen|date('d.m.Y H:i') }}</dd></div>
 				<div><dt>{{ d.occurrences }}</dt><dd>{{ e.occurrences }}</dd></div>
 			{% endif %}
-			<div><dt>{{ d.type }}</dt><dd class="secsuite-mono">{{ e.type.value }}</dd></div>
+			<div><dt>{{ d.type }}</dt><dd>{{ labels.eventsPage.type[e.type.value] ?? e.type.value }}</dd></div>
 			<div><dt>{{ d.family }}</dt><dd>{{ labels.eventsPage.family[e.type.family] ?? e.type.family }}</dd></div>
 			<div><dt>{{ d.severity }}</dt><dd>{{ labels.severity[e.severity.value] ?? e.severity.value }}</dd></div>
 			<div><dt>{{ d.outcome }}</dt><dd>{{ e.outcome }}</dd></div>

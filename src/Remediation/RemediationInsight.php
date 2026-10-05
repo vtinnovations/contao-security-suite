@@ -67,7 +67,7 @@ final class RemediationInsight
 
         foreach ($findings as $finding) {
             $handler = $this->registry->handlerFor($finding);
-            $class = $handler?->class() ?? $this->registry->catalog()->classFor($finding->checkKey);
+            $class = $this->registry->classFor($finding);
 
             if (null !== $handler && $class->isAutomatic() && $handler->canRun($finding)->eligible) {
                 ++$autoFixable;

@@ -57,6 +57,8 @@ final class RoutingTest extends TestCase
             'report export' => ['contao_security_suite_report_export'],
             'remediation finding' => ['contao_security_suite_remediation_finding'],
             'remediation bulk' => ['contao_security_suite_remediation_bulk'],
+            'file action' => ['contao_security_suite_file_action'],
+            'protection action' => ['contao_security_suite_protection_action'],
         ];
     }
 

@@ -85,6 +85,31 @@ contao_security_suite_files_baseline:
         _scope: backend
         _token_check: true
 
+# Active Protection actions from the Login Security screen: block a source,
+# unblock one, add a source to the trusted list, toggle Attack Mode. POST +
+# backend scope; the controller re-checks the request token, a Pro entitlement
+# and the Login-module permission, and validates every IP / CIDR server-side. A
+# network (CIDR) block additionally needs an explicit confirm_network flag.
+contao_security_suite_protection_action:
+    path: /contao-security-suite/protection/{action}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\ProtectionController
+    methods: [POST]
+    requirements:
+        action: 'block|unblock|trust|untrust|attack-mode|backend-lockdown|terminate-session|terminate-other-sessions|secure-now|external-block|external-unblock|external-test'
+    defaults:
+        _scope: backend
+        _token_check: true
+
+contao_security_suite_incident_evidence:
+    path: /contao-security-suite/incidents/export/{format}
+    controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\IncidentEvidenceController
+    methods: [POST]
+    requirements:
+        format: 'csv|json|html'
+    defaults:
+        _scope: backend
+        _token_check: true
+
 # Per-file remediation of a sensitive exposed file from the Files screen: move it
 # into the non-public quarantine area, or permanently delete it. POST + backend
 # scope; the controller re-checks the request token, a Pro entitlement and the

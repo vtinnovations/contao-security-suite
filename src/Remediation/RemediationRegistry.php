@@ -57,12 +57,24 @@ final class RemediationRegistry
     }
 
     /**
-     * The remediation class for a finding: the handler's class when one applies,
+     * The remediation class for a finding: the registered handler's class when one applies,
      * otherwise the catalog default.
+     *
+     * The class is never a promise the code cannot keep: when the catalog says a check is
+     * automatically fixable but no handler is registered for it, it is reported as Assisted
+     * (guided), so the "can be fixed" counts always come from handlers that really exist.
      */
     public function classFor(FindingRecord $finding): RemediationClass
     {
-        return $this->handlerFor($finding)?->class() ?? $this->catalog->classFor($finding->checkKey);
+        $handler = $this->handlerFor($finding);
+
+        if (null !== $handler) {
+            return $handler->class();
+        }
+
+        $class = $this->catalog->classFor($finding->checkKey);
+
+        return $class->isAutomatic() ? RemediationClass::Assisted : $class;
     }
 
     public function catalog(): RemediationCatalog

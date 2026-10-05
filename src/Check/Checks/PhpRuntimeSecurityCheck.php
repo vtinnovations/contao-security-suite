@@ -33,8 +33,19 @@ final class PhpRuntimeSecurityCheck implements SecurityCheck
 {
     private const WEIGHT = 12;
 
-    public function __construct(private readonly SystemInspector $system)
+    public function __construct(
+        private readonly SystemInspector $system,
+        private readonly ?\Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings $settings = null,
+    ) {
+    }
+
+    /**
+     * expose_php is PHP_INI_SYSTEM (no project-local file can change it); what is observable is the
+     * X-Powered-By header. When the Security Suite removes that header, the disclosure is mitigated.
+     */
+    private function exposePhpMitigated(): bool
     {
+        return true === $this->settings?->hidePhpVersionHeader();
     }
 
     public function key(): string
@@ -55,7 +66,7 @@ final class PhpRuntimeSecurityCheck implements SecurityCheck
             'allow_url_include: '.($this->system->iniBool('allow_url_include') ? 'On' : 'Off'),
             'display_errors: '.($this->system->iniBool('display_errors') ? 'On' : 'Off'),
             'display_startup_errors: '.($this->system->iniBool('display_startup_errors') ? 'On' : 'Off'),
-            'expose_php: '.($this->system->iniBool('expose_php') ? 'On' : 'Off'),
+            'expose_php: '.($this->system->iniBool('expose_php') ? 'On' : 'Off').($this->system->iniBool('expose_php') && $this->exposePhpMitigated() ? ' (X-Powered-By header removed by the Security Suite)' : ''),
             'allow_url_fopen: '.($this->system->iniBool('allow_url_fopen') ? 'On' : 'Off'),
         ];
 
@@ -87,7 +98,7 @@ final class PhpRuntimeSecurityCheck implements SecurityCheck
             );
         }
 
-        if ($this->system->iniBool('expose_php')) {
+        if ($this->system->iniBool('expose_php') && !$this->exposePhpMitigated()) {
             return CheckResult::warning(
                 $this->key(),
                 CheckCategory::SERVER_CONFIGURATION,

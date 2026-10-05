@@ -26,6 +26,7 @@ use Vtinnovations\ContaoSecuritySuite\Edition\EditionResolver;
 use Vtinnovations\ContaoSecuritySuite\Edition\VendorExchange;
 use Vtinnovations\ContaoSecuritySuite\Persistence\EditionNotes;
 use Vtinnovations\ContaoSecuritySuite\Persistence\EditionRecordStore;
+use Vtinnovations\ContaoSecuritySuite\Persistence\EditionTombstone;
 use Vtinnovations\ContaoSecuritySuite\Persistence\ExchangeJournal;
 use Vtinnovations\ContaoSecuritySuite\Security\CanonicalForm;
 use Vtinnovations\ContaoSecuritySuite\Security\DeliveryAuthenticator;
@@ -153,10 +154,12 @@ final class SignedRecordFactory
      */
     public function seal(string $recordBytes, array $overrides = []): array
     {
+        $recordVersion = (int) (json_decode($recordBytes, true)['license_version'] ?? 7);
+
         $seal = array_merge([
             'project'             => EditionProfile::PROJECT,
             'project_slug'        => EditionProfile::SLUG,
-            'license_version'     => 7,
+            'license_version'     => $recordVersion,
             'license_md5'         => md5($recordBytes),
             'generated_at'        => self::now(),
             'key_id'              => self::KEY_ID,
@@ -252,6 +255,8 @@ final class SignedRecordFactory
             new CanonicalForm(),
             $this->anchors(),
             $this->hosts($connection, $servedHost),
+            new EditionNotes($dir),
+            new EditionTombstone($dir),
         );
     }
 
@@ -268,7 +273,7 @@ final class SignedRecordFactory
      * A fully wired {@see RecordDeliveryController} plus the store behind it, over a fresh temp
      * directory. Seed the store by passing $seedRecordBytes.
      *
-     * @return array{controller: RecordDeliveryController, store: EditionRecordStore, resolver: EditionResolver, dir: string}
+     * @return array{controller: RecordDeliveryController, store: EditionRecordStore, resolver: EditionResolver, tombstone: EditionTombstone, notes: EditionNotes, dir: string}
      */
     public function deliveryController(Connection $connection, ?string $seedRecordBytes = null, ?LoggerInterface $logger = null, ?string $servedHost = self::HOST): array
     {
@@ -283,8 +288,9 @@ final class SignedRecordFactory
         $store = new EditionRecordStore($dir);
         $journal = new ExchangeJournal($dir);
         $notes = new EditionNotes($dir);
+        $tombstone = new EditionTombstone($dir);
         $hosts = $this->hosts($connection, $servedHost);
-        $resolver = new EditionResolver($store, $canonical, $anchors, $hosts);
+        $resolver = new EditionResolver($store, $canonical, $anchors, $hosts, $notes, $tombstone);
 
         $registrar = new EditionRegistrar(
             new VendorExchange(null, $logger),
@@ -295,6 +301,7 @@ final class SignedRecordFactory
             $journal,
             $hosts,
             $anchors,
+            $tombstone,
         );
 
         $controller = new RecordDeliveryController(
@@ -303,7 +310,7 @@ final class SignedRecordFactory
             $logger,
         );
 
-        return ['controller' => $controller, 'store' => $store, 'resolver' => $resolver, 'dir' => $dir];
+        return ['controller' => $controller, 'store' => $store, 'resolver' => $resolver, 'tombstone' => $tombstone, 'notes' => $notes, 'dir' => $dir];
     }
 
     /**

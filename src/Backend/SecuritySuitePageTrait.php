@@ -207,19 +207,19 @@ trait SecuritySuitePageTrait
                 $items,
             ));
 
-            // "Requires review" = a manual item that is a compatibility / dependency decision
-            // (abandoned or vulnerable Composer packages), shown apart from plain manual action (#19).
-            $isReview = static fn ($item): bool => str_starts_with((string) $item->finding->checkKey, 'extensions.');
-            $review = array_values(array_filter($plan->manual, $isReview));
-            $manual = array_values(array_filter($plan->manual, static fn ($item): bool => !$isReview($item)));
-
+            // Four buckets, straight from the plan: fixed automatically, fixed after the one
+            // confirmation, requires review (assisted / a prerequisite is missing) and genuinely manual.
             return [
                 'autoFixable' => \count($plan->safe) + \count($plan->confirm),
-                'manual' => \count($plan->manual),
+                'safe' => \count($plan->safe),
+                'confirm' => \count($plan->confirm),
+                'review' => \count($plan->review()),
+                'manual' => \count($plan->manualOnly()),
                 'hasConfirm' => [] !== $plan->confirm,
-                'fixTitles' => array_slice([...$titles($plan->safe), ...$titles($plan->confirm)], 0, 8),
-                'manualTitles' => array_slice($titles($manual), 0, 8),
-                'reviewTitles' => array_slice($titles($review), 0, 8),
+                'fixTitles' => array_slice($titles($plan->safe), 0, 8),
+                'confirmTitles' => array_slice($titles($plan->confirm), 0, 8),
+                'reviewTitles' => array_slice($titles($plan->review()), 0, 8),
+                'manualTitles' => array_slice($titles($plan->manualOnly()), 0, 8),
             ];
         } catch (\Throwable) {
             return null;

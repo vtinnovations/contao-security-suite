@@ -36,6 +36,20 @@ final readonly class EditionState
     public const BAD_SIGNATURE = 'bad_signature';
     public const WRONG_PRODUCT = 'wrong_product';
 
+    /**
+     * Authentic and authoritative, but a negative entitlement: the vendor has withdrawn this
+     * installation's paid entitlement. It is a successful state transition, not a verification
+     * failure — {@see EditionState::$authentic} is true.
+     */
+    public const REVOKED = 'revoked';
+
+    /**
+     * Authentic, but the signed online-refresh lease has run out: this installation is past both
+     * `license_refresh_required_at` and `license_grace_until` and has not re-verified since. Paid
+     * capability fails closed until a newer signed state is fetched.
+     */
+    public const LEASE_EXPIRED = 'lease_expired';
+
     /** Authentic, but issued before the multi-domain fields existed: an update is required. */
     public const REFRESH_REQUIRED = 'refresh_required';
 
@@ -67,6 +81,7 @@ final readonly class EditionState
         public bool $lifetime = false,
         public bool $freeAvailable = false,
         public bool $expiredFallback = false,
+        public bool $authentic = false,
     ) {
     }
 
@@ -110,6 +125,7 @@ final readonly class EditionState
             $lifetime,
             $freeAvailable,
             $expiredFallback,
+            true,
         );
     }
 
@@ -120,6 +136,17 @@ final readonly class EditionState
     public static function withheld(string $reason, int $version = 0): self
     {
         return new self(false, $reason, version: $version);
+    }
+
+    /**
+     * An authentic negative authoritative state: the signed record verified, but it says this
+     * installation is no longer entitled (a revocation, a lapsed lease, an expiry with no signed
+     * Free fallback). It is not a verification failure — {@see self::$authentic} is true and the
+     * caller must persist it as a state transition, not discard it.
+     */
+    public static function negative(string $reason, int $version, string $targetDomain = ''): self
+    {
+        return new self(false, $reason, version: $version, matchedDomain: $targetDomain, authentic: true);
     }
 
     public function isFree(): bool

@@ -43,6 +43,21 @@
 		{% else %}
 			<span>{{ i.icon('clock') }} {{ labels.scan.neverRun ?? 'No audit has run yet' }}</span>
 		{% endif %}
+		{% set pv = protection|default(null) %}
+		{% if pv and pv.pro %}
+			{% set pl = labels.protection ?? {} %}
+			<a href="{{ path('contao_backend', {do: 'security_suite_login'}) }}#secsuite-protection" class="secsuite-meta-link">
+				{{ i.icon('discipline-protect') }}
+				{%- if pv.attackMode %}
+					<span class="secsuite-badge" data-token="high">{{ pl.dashAttackMode ?? 'Attack Mode active' }}</span>
+				{%- elseif pv.enabled %}
+					<span>{{ pl.dashLabel ?? 'Active protection' }}: <b>{{ pl.dashOn ?? 'Enabled' }}</b>{% if pv.activeBlockCount > 0 %} · {{ (pl.dashBlocked ?? '%d blocked')|format(pv.activeBlockCount) }}{% endif %}</span>
+				{%- else %}
+					<span>{{ pl.dashLabel ?? 'Active protection' }}: <b>{{ pl.dashOff ?? 'Off' }}</b></span>
+				{%- endif -%}
+				{% if pv.externalStatus.configured|default(false) %}<span class="secsuite-muted"> · {{ pl.edgeProvider ?? 'Edge' }}: {{ pv.externalStatus.provider }}</span>{% endif %}
+			</a>
+		{% endif %}
 		{% if data.monitoringSince %}
 			<span>{{ labels.dashboard.monitoringSince ?? 'Monitoring since' }} {{ data.monitoringSince|date('d.m.Y') }}</span>
 		{% else %}
@@ -69,12 +84,21 @@
 {% block page_actions %}
 	<div class="secsuite-pagehead__actions">
 		<div class="secsuite-actions" role="group" aria-label="{{ labels.actions.label ?? 'Actions' }}">
-			<form method="post" action="{{ path('contao_security_suite_scan_run') }}" style="display:contents">
-				<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
-				<button type="submit" class="secsuite-btn secsuite-btn--primary">
-					{{ i.icon('action-scan') }} {{ labels.actions.runScan ?? 'Run audit scan' }}
-				</button>
-			</form>
+			{% if licenceCanAnalyse is not defined or licenceCanAnalyse %}
+				<form method="post" action="{{ path('contao_security_suite_scan_run') }}" style="display:contents">
+					<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+					<button type="submit" class="secsuite-btn secsuite-btn--primary">
+						{{ i.icon('action-scan') }} {{ labels.actions.runScan ?? 'Run audit scan' }}
+					</button>
+				</form>
+			{% else %}
+				{# No valid signed licence: the scan is locked (and refused server-side as well). #}
+				<a class="secsuite-btn secsuite-btn--locked" href="{{ settingsUrl|default(path('contao_backend', {do: 'settings'})) }}"
+					title="{{ labels.licence.scanLocked }}">
+					{{ i.icon('lock') }} {{ labels.actions.runScan ?? 'Run audit scan' }}
+					<span class="secsuite-btn__tag">{{ labels.licence.licenceTag }}</span>
+				</a>
+			{% endif %}
 			{% if licencePro is not defined or licencePro %}
 				{% set rs = remediationSummary|default(null) %}
 				{% set dashFixAll = rs ? {
@@ -83,9 +107,11 @@
 					scope: 'global',
 					title: labels.remediation.dialog.confirmTitle,
 					intro: labels.remediation.dialog.globalIntro|format(rs.autoFixable),
-					fixHead: labels.remediation.dialog.willFix,
 					manualHead: labels.remediation.dialog.needsPerson,
 					fix: rs.fixTitles,
+					fixHead: labels.remediation.dialog.autoHead,
+					confirm: rs.confirmTitles|default([]),
+					confirmHead: labels.remediation.dialog.confirmHead,
 					manual: rs.manualTitles,
 					review: rs.reviewTitles|default([]),
 					reviewHead: labels.remediation.dialog.reviewHead,
@@ -108,6 +134,12 @@
 				{{ i.icon('action-report') }} {{ labels.actions.viewReport ?? 'View report' }}
 			</a>
 		</div>
+		{% if licenceCanAnalyse is defined and not licenceCanAnalyse %}
+			<div class="secsuite-callout" data-token="warning" role="status">
+				{{ i.icon('lock') }}
+				<div><b>{{ labels.licence.unlicensedTitle }}</b>{{ labels.licence.unlicensedBody }}</div>
+			</div>
+		{% endif %}
 		<span class="secsuite-actions__note">
 			{{ labels.actions.auditOnly ?? 'The audit only reads configuration and records findings. It changes nothing on the site.' }}
 			{% if licencePro is defined and not licencePro %}

@@ -17,6 +17,7 @@ use Contao\BackendModule;
 use Contao\System;
 use Vtinnovations\ContaoSecuritySuite\LoginSecurity\LoginSecurityOverview;
 use Vtinnovations\ContaoSecuritySuite\Navigation\SecuritySuiteModule;
+use Vtinnovations\ContaoSecuritySuite\Protection\ProtectionOverview;
 
 /**
  * The Login Security backend module: real backend authentication statistics and
@@ -51,6 +52,12 @@ class LoginModule extends BackendModule
         $this->prepareSectionRemediation(SecuritySuiteModule::Login);
 
         $labels = $GLOBALS['TL_LANG']['MSC']['securitySuite'] ?? [];
+
+        try {
+            $this->Template->protection = $container->get(ProtectionOverview::class)->build();
+        } catch (\Throwable) {
+            $this->Template->protection = null;
+        }
 
         $this->Template->view = $view;
         $this->Template->trendRange = $trendRange;

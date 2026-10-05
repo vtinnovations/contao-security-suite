@@ -19,6 +19,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Vtinnovations\ContaoSecuritySuite\Edition\EntitlementDeniedException;
 use Vtinnovations\ContaoSecuritySuite\Enum\ScanTrigger;
 use Vtinnovations\ContaoSecuritySuite\Scan\ScanRunner;
 
@@ -29,7 +30,8 @@ use Vtinnovations\ContaoSecuritySuite\Scan\ScanRunner;
  * scanner logic. AUDIT ONLY — it changes nothing on the site.
  *
  * Exit codes: 0 clean, 1 medium findings or check errors, 2 high findings,
- * 3 critical findings, 4 the scan itself failed.
+ * 3 critical findings, 4 the scan itself failed, 5 no valid signed Free or Pro licence (an audit
+ * is a licensed operation in every edition — unlicensed is not Free).
  */
 #[AsCommand(
     name: 'security-suite:scan',
@@ -51,6 +53,10 @@ final class ScanCommand extends Command
 
         try {
             $summary = $this->scanRunner->run(ScanTrigger::Cli);
+        } catch (EntitlementDeniedException) {
+            $io->error('The security audit needs a valid signed Contao Security Suite licence (Free or Pro). Activate one under Settings → V‑T.ONE Licence management.');
+
+            return 5;
         } catch (\Throwable $e) {
             $io->error('The security audit could not be completed: '.$e->getMessage());
 

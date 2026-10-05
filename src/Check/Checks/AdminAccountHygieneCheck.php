@@ -55,7 +55,7 @@ final class AdminAccountHygieneCheck implements SecurityCheck
 
         $relevant = array_values(array_filter(
             $this->overview->auditConcerns(),
-            static fn ($c): bool => \in_array($c->reasonKey, ['dormant_admin', 'disabled_admin', 'high_admin_count', 'targeted_admin'], true),
+            static fn ($c): bool => \in_array($c->reasonKey, ['dormant_admin', 'disabled_admin', 'high_admin_count', 'targeted_admin', 'predictable_admin'], true),
         ));
 
         if ([] === $relevant) {

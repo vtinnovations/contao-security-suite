@@ -24,6 +24,9 @@ use Symfony\Component\Security\Http\Event\LoginFailureEvent;
 use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
 use Vtinnovations\ContaoSecuritySuite\Persistence\SecurityEventRepository;
 use Vtinnovations\ContaoSecuritySuite\Security\BackendUserLookup;
+use Vtinnovations\ContaoSecuritySuite\Protection\SourceReputationRepository;
+use Vtinnovations\ContaoSecuritySuite\Protection\SecurityNotificationService;
+use Vtinnovations\ContaoSecuritySuite\Enum\EventType;
 
 /**
  * Records Contao BACKEND authentication activity via Symfony's standard
@@ -47,6 +50,8 @@ final class BackendLoginListener
         private readonly SecurityEventRepository $events,
         private readonly BackendUserLookup $userLookup,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?SourceReputationRepository $reputation = null,
+        private readonly ?SecurityNotificationService $notifications = null,
     ) {
     }
 
@@ -71,12 +76,17 @@ final class BackendLoginListener
             }
 
             $request = $event->getRequest();
+            $ip = $request->getClientIp();
+            $profile = null !== $ip ? $this->reputation?->find($ip) : null;
+            if (null !== $profile && $profile->riskScore >= 50) {
+                $this->notifications?->notify(EventType::LoginSucceeded, $ip, 'Successful backend login after attack activity', 'A backend login succeeded from a source with a high recent local attack-reputation score. Review Login Security and Active Protection.');
+            }
 
             $this->events->recordSuccessfulBackendLogin(
                 username: (string) $user->username,
                 userId: (int) $user->id,
                 isAdmin: (bool) $user->admin,
-                ip: $request->getClientIp(),
+                ip: $ip,
                 userAgent: $request->headers->get('User-Agent'),
                 context: $this->context($request),
             );

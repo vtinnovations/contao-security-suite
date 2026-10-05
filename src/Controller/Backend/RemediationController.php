@@ -31,6 +31,7 @@ use Vtinnovations\ContaoSecuritySuite\Persistence\FindingCriteria;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationBusyException;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationCoordinator;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationOutcome;
+use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
 
 /**
  * The single entry point for every state-changing remediation action: fix one
@@ -58,6 +59,7 @@ final class RemediationController
         private readonly \Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement,
         private readonly string $csrfTokenName,
         private readonly ?LoggerInterface $logger = null,
+        private readonly RemediationText $text = new RemediationText(),
     ) {
     }
 
@@ -78,7 +80,7 @@ final class RemediationController
             throw $e;
         } catch (\Throwable $e) {
             $this->logger?->error('Security Suite remediation action failed.', ['op' => $op, 'finding' => $id, 'message' => $e->getMessage()]);
-            Message::addError('The remediation could not be completed. See the application log for details.');
+            Message::addError($this->text->t('controller.failed'));
         }
 
         return $this->back($request, $id);
@@ -100,13 +102,13 @@ final class RemediationController
         $category = '' !== (string) $category && \in_array($category, \Vtinnovations\ContaoSecuritySuite\Check\CheckCategory::ids(), true) ? $category : null;
 
         if ('section' === $scope && null === $section && null === $category) {
-            Message::addError('Unknown scope for a section-level remediation.');
+            Message::addError($this->text->t('controller.unknownScope'));
 
             return $this->backTo($request, SecuritySuiteModule::Issues, null);
         }
 
         if (null !== $section && !$section->ownsFindings()) {
-            Message::addError('This Security Suite section does not own any findings.');
+            Message::addError($this->text->t('controller.noFindings'));
 
             return $this->backTo($request, SecuritySuiteModule::Issues, null);
         }
@@ -136,7 +138,7 @@ final class RemediationController
         )));
 
         if ([] === $ids) {
-            Message::addInfo('There are no issues that can be fixed automatically in this scope.');
+            Message::addInfo($this->text->t('controller.nothingToFix'));
 
             return $this->backTo($request, $redirectTo, null);
         }
@@ -144,33 +146,30 @@ final class RemediationController
         try {
             $result = $this->coordinator->remediateBulk($ids, $actor, $plan->scope);
 
-            // "Requires review" (a dependency / compatibility decision) is shown apart from plain
-            // "requires administrator action" (#19, #27).
-            $review = \count(array_filter(
-                $plan->manual,
-                static fn ($item): bool => str_starts_with((string) $item->finding->checkKey, 'extensions.'),
-            ));
-            $manualRemaining = \count($plan->manual) - $review + $result->skipped;
+            // Four buckets: fixed, needs review (assisted / prerequisite missing), needs a person.
+            $review = \count($plan->review());
+            $manualRemaining = \count($plan->manualOnly());
 
             $this->storeResult($request, [
                 'scope' => $plan->scope,
                 'section' => $section?->value,
                 'fixed' => $result->fixed,
+                'pending' => $result->pending,
                 'failed' => $result->failed + $result->verificationFailed,
                 'review' => $review,
                 'manual' => $manualRemaining,
             ]);
-            Message::addConfirmation(\sprintf(
-                'Bulk remediation finished: %d fixed, %d could not be completed, %d still need manual action.',
+            Message::addConfirmation($this->text->t('controller.bulkDone', [
                 $result->fixed,
+                $result->pending,
                 $result->failed + $result->verificationFailed,
-                $manualRemaining,
-            ));
+                $review + $manualRemaining,
+            ]));
         } catch (RemediationBusyException $e) {
             Message::addError($e->getMessage());
         } catch (\Throwable $e) {
             $this->logger?->error('Security Suite bulk remediation failed.', ['scope' => $plan->scope, 'message' => $e->getMessage()]);
-            Message::addError('The bulk remediation could not be completed. See the application log for details.');
+            Message::addError($this->text->t('controller.bulkFailed'));
         }
 
         return $this->backTo($request, $redirectTo, null);
@@ -233,11 +232,12 @@ final class RemediationController
     private function flash(RemediationOutcome $outcome): void
     {
         match ($outcome->status) {
-            RemediationOutcome::FIXED => Message::addConfirmation('Fixed: '.$outcome->message),
-            RemediationOutcome::ALREADY_RESOLVED => Message::addInfo('This finding was already resolved — no changes were needed.'),
+            RemediationOutcome::FIXED => Message::addConfirmation($this->text->t('controller.fixed', [$outcome->message])),
+            RemediationOutcome::APPLIED_PENDING => Message::addInfo($this->text->t('controller.pending', [$outcome->message])),
+            RemediationOutcome::ALREADY_RESOLVED => Message::addInfo($this->text->t('controller.alreadyResolved')),
             RemediationOutcome::ROLLED_BACK => Message::addConfirmation($outcome->message),
             RemediationOutcome::VERIFICATION_FAILED => Message::addError($outcome->message),
-            RemediationOutcome::SKIPPED_MANUAL => Message::addError('This finding needs manual or assisted action — it cannot be fixed automatically.'),
+            RemediationOutcome::SKIPPED_MANUAL => Message::addError($this->text->t('controller.manualOnly')),
             RemediationOutcome::NOT_ELIGIBLE => Message::addError($outcome->message),
             default => Message::addError($outcome->message),
         };

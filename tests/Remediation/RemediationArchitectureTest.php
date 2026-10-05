@@ -61,7 +61,7 @@ final class RemediationArchitectureTest extends TestCase
         self::assertSame(RemediationClass::AutoConfirm, $catalog->classFor('csp.configuration'));
         self::assertSame(RemediationClass::AutoConfirm, $catalog->classFor('files.sensitive_exposure'));
         self::assertSame(RemediationClass::Assisted, $catalog->classFor('authentication.backend_2fa'));
-        self::assertSame(RemediationClass::Manual, $catalog->classFor('files.integrity'));
+        self::assertSame(RemediationClass::Assisted, $catalog->classFor('files.integrity'));
         self::assertSame(RemediationClass::None, $catalog->classFor('users.inventory'));
     }
 
@@ -84,16 +84,20 @@ final class RemediationArchitectureTest extends TestCase
 
         // handler class when one applies, catalog default otherwise
         self::assertSame(RemediationClass::AutoConfirm, $registry->classFor($this->finding('a.check')));
-        self::assertSame(RemediationClass::Manual, $registry->classFor($this->finding('files.integrity')));
+        self::assertSame(RemediationClass::Assisted, $registry->classFor($this->finding('files.integrity')));
+        // An automatic catalog class with no registered handler is reported honestly as Assisted.
+        self::assertSame(RemediationClass::Assisted, $registry->classFor($this->finding('files.suspicious')));
     }
 
     public function testTheAssistCatalogNeverDeepLinksIntoDangerousActions(): void
     {
         $catalog = new RemediationCatalog();
 
-        // File integrity / suspicious files stay manual and are never auto-fixable.
-        self::assertSame(RemediationClass::Manual, $catalog->classFor('files.suspicious'));
-        self::assertSame(RemediationClass::Manual, $catalog->classFor('files.integrity'));
-        self::assertSame(RemediationClass::Assisted, $catalog->classFor('extensions.known_vulnerabilities'));
+        // File integrity is never an automatic "fix" (it would hide a possible compromise) and 2FA /
+        // administrator privileges stay human decisions.
+        self::assertSame(RemediationClass::Assisted, $catalog->classFor('files.integrity'));
+        self::assertSame(RemediationClass::Assisted, $catalog->classFor('authentication.backend_2fa'));
+        self::assertSame(RemediationClass::Assisted, $catalog->classFor('users.admin_hygiene'));
+        self::assertSame(RemediationClass::Assisted, $catalog->classFor('users.privileged_groups'));
     }
 }

@@ -212,6 +212,8 @@ $makeServices = static function (bool $populated): array {
                 \Vtinnovations\ContaoSecuritySuite\Enum\RemediationType::Automatic, 5,
             ),
         ], 1);
+        // One finding applied but not yet observable — exercises the "remediation pending" detail.
+        $findingRepo->markRemediationPending(3, 'admin', 'The PHP configuration was written; the next scan confirms it.');
         $findingRepo->applyManualStatus(2, \Vtinnovations\ContaoSecuritySuite\Enum\FindingStatus::RiskAccepted, 'admin', 'Accepted until the next deployment window.', new DateTimeImmutable('2026-09-30'));
 
         $rootA = \Vtinnovations\ContaoSecuritySuite\Tests\Fixtures\SqliteDatabase::addRoot($connection, 'example.com', csp: true, title: 'English Website', cspPolicy: "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com");
@@ -286,12 +288,34 @@ $makeServices = static function (bool $populated): array {
         new \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationHistoryRepository($connection, $clock),
         new \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationLock($snapshotRepo, $clock),
         $scanRunner, $eventRepo, $connection,
+        guidance: new \Vtinnovations\ContaoSecuritySuite\Remediation\GuidanceRegistry([
+            // A stand-in source so the templates render concrete steps, a reason and deep links.
+            new class() implements \Vtinnovations\ContaoSecuritySuite\Remediation\GuidanceSource {
+                public function supports(string $checkKey): bool
+                {
+                    return \in_array($checkKey, ['authentication.backend_2fa', 'server.app_debug'], true);
+                }
+
+                public function guide(\Vtinnovations\ContaoSecuritySuite\Persistence\FindingRecord $finding): \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationGuidance
+                {
+                    return new \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationGuidance(
+                        ['Step one: do this.', 'Step two: then that.'],
+                        '/contao?do=user',
+                        'configureTwoFactor',
+                        'Why the suite cannot do this itself.',
+                        [['label' => 'Open user "root"', 'url' => '/contao?do=user&act=edit&id=1']],
+                    );
+                }
+            },
+        ]),
     );
     $remediationInsight = new \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationInsight($findingRepo, $remediationRegistry);
 
     return [
         'coordinator' => $coordinator,
         'remediationInsight' => $remediationInsight,
+        'coordinator' => $coordinator,
+        'findingRepo' => $findingRepo,
         'system' => $systemOverview,
         'settings' => new \Vtinnovations\ContaoSecuritySuite\Settings\SettingsOverview(
             $settings,
@@ -455,6 +479,31 @@ foreach (['populated', 'empty'] as $variant) {
             ];
         }
 
+        // The Login screen additionally renders the Active Protection panel (_protection.html.twig).
+        $extra = [];
+        if (SecuritySuiteModule::Login === $module || SecuritySuiteModule::Dashboard === $module) {
+            $now = time();
+            $sampleBlock = new \Vtinnovations\ContaoSecuritySuite\Protection\IpBlockRecord(
+                1, '203.0.113.9', null, 'ip', 'source_ip', '30 failed backend logins from this source',
+                'auto', null, null, false, 'active', $now - 600, $now + 1800, $now - 30, null, null, null, 30, 12, 0,
+            );
+            $extra['protection'] = new \Vtinnovations\ContaoSecuritySuite\Protection\ProtectionView(
+                pro: true,
+                enabled: true,
+                autoBlock: true,
+                attackMode: 'populated' === $variant,
+                trustedCount: 1,
+                activeBlockCount: 'populated' === $variant ? 1 : 0,
+                blocksLast24h: 'populated' === $variant ? 3 : 0,
+                activeBlocks: 'populated' === $variant ? [$sampleBlock] : [],
+                recentAutoBlocks: 'populated' === $variant ? [$sampleBlock] : [],
+                suspiciousSourceCount: 'populated' === $variant ? 1 : 0,
+                currentAdminIp: '198.51.100.1',
+                currentAdminIpTrusted: false,
+                storeAvailable: true,
+            );
+        }
+
         try {
             $html = $twig->render($screen['template'], [
                 'view' => $screen['view'],
@@ -464,8 +513,31 @@ foreach (['populated', 'empty'] as $variant) {
                 'pageTitle' => $screen['title'],
                 'pageSubtitle' => 'Rendered by tools/render-check.php',
                 'trendRange' => '7d',
-            ] + $sectionContext);
+            ] + $sectionContext + $extra);
             $assertOneActiveTab($html, $key.'/'.$variant);
+            if ('security_suite_issues' === $key && 'populated' === $variant) {
+                // The remediation detail must show concrete steps, the reason, the deep link and the pending state.
+                foreach (['Step one: do this.', 'Why the suite cannot do this itself.', '/contao?do=user&amp;act=edit&amp;id=1'] as $needle) {
+                    if (!str_contains($html, $needle)) {
+                        $errors[] = $key.'/'.$variant.': remediation detail is missing "'.$needle.'"';
+                    }
+                }
+
+                // The finding that was applied but is not yet observable shows its pending state, the
+                // proof that is still awaited and the rollback — rendered through the real partial.
+                $pendingFinding = $svc['findingRepo']->find(3);
+                $pendingHtml = $twig->render('@Contao/security_suite/_issue_actions.html.twig', [
+                    'f' => $pendingFinding,
+                    'labels' => $labels,
+                    'baseParams' => [],
+                    'remediation' => $svc['coordinator']->previewFinding(3),
+                ]);
+                foreach (['Applied — awaiting confirmation.', 'the next audit scan resolves this finding'] as $needle) {
+                    if (!str_contains(strtolower($pendingHtml), strtolower($needle))) {
+                        $errors[] = $key.'/'.$variant.': the pending detail is missing "'.$needle.'"';
+                    }
+                }
+            }
             if ($module->ownsFindings() && 'populated' === $variant && !str_contains($html, 'secsuite-sectionissues') && !str_contains($html, 'secsuite-sectionissues--clear')) {
                 $errors[] = $key.'/'.$variant.': expected the section issue summary';
             }

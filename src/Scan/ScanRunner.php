@@ -50,6 +50,7 @@ final class ScanRunner
         private readonly SecurityEventRepository $events,
         private readonly Clock $clock,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
     ) {
     }
 
@@ -61,6 +62,11 @@ final class ScanRunner
      */
     public function run(ScanTrigger $trigger, ?string $actor = null, bool $emitLifecycleEvents = true): ScanSummary
     {
+        // The boundary of the analysis engine itself: whichever entry point got here (dashboard POST,
+        // CLI, cron, remediation re-scan, a future caller), an installation without a valid signed Free
+        // or Pro licence runs nothing. A null policy means "not gated" (unit tests that exercise the engine).
+        $this->entitlement?->mustAllow(\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy::ANALYSE);
+
         $startedAt = $this->clock->now();
         $startedMicro = microtime(true);
         $scanId = $this->scans->open($trigger);

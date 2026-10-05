@@ -29,12 +29,15 @@
 
 {% if counts is defined and counts.open > 0 %}
 	{% set fixTitles = [] %}
+	{% set confirmTitles = [] %}
+	{% set reviewTitles = [] %}
+	{% set manualTitles = [] %}
 	{% if plan %}
 		{% for item in plan.safe %}{% set fixTitles = fixTitles|merge([item.finding.title]) %}{% endfor %}
-		{% for item in plan.confirm %}{% set fixTitles = fixTitles|merge([item.finding.title]) %}{% endfor %}
+		{% for item in plan.confirm %}{% set confirmTitles = confirmTitles|merge([item.finding.title]) %}{% endfor %}
+		{% for item in plan.review %}{% set reviewTitles = reviewTitles|merge([item.finding.title]) %}{% endfor %}
+		{% for item in plan.manualOnly %}{% set manualTitles = manualTitles|merge([item.finding.title]) %}{% endfor %}
 	{% endif %}
-	{% set manualTitles = [] %}
-	{% if plan %}{% for item in plan.manual %}{% set manualTitles = manualTitles|merge([item.finding.title]) %}{% endfor %}{% endif %}
 
 	{% set payload = {
 		url: path('contao_security_suite_remediation_bulk', {scope: 'section'}),
@@ -43,9 +46,13 @@
 		section: sectionKey,
 		title: sl.confirmTitle,
 		intro: sl.confirmIntro|format(counts.autoFixable),
-		fixHead: rl.dialog.willFix,
+		fixHead: rl.dialog.autoHead,
+		confirmHead: rl.dialog.confirmHead,
+		reviewHead: rl.dialog.reviewHead,
 		manualHead: rl.dialog.needsPerson,
 		fix: fixTitles|slice(0, 8),
+		confirm: confirmTitles|slice(0, 8),
+		review: reviewTitles|slice(0, 8),
 		manual: manualTitles|slice(0, 8),
 		confirmLabel: rl.dialog.fixCount|format(counts.autoFixable),
 		warning: (plan and plan.confirm is not empty) ? rl.dialog.configWarning : ''

@@ -31,6 +31,12 @@ final class RootPageInspector
     ) {
     }
 
+    /** Drop the memoised roots (remediation verification re-reads tl_page after a write). */
+    public function reset(): void
+    {
+        $this->cache = null;
+    }
+
     /**
      * @return list<RootPage>
      */

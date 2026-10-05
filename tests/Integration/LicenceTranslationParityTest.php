@@ -54,7 +54,7 @@ final class LicenceTranslationParityTest extends TestCase
         $en = $this->lang('en')['MSC']['securitySuite']['licence']['status'];
         $de = $this->lang('de')['MSC']['securitySuite']['licence']['status'];
 
-        foreach (['pro_active', 'trial_active', 'free_active', 'pro_expired_free', 'unlicensed', 'refresh_required', 'expired', 'not_started', 'domain_mismatch', 'no_domain', 'no_anchors', 'invalid'] as $key) {
+        foreach (['pro_active', 'trial_active', 'free_active', 'pro_expired_free', 'unlicensed', 'revoked', 'lease_expired', 'refresh_required', 'expired', 'not_started', 'domain_mismatch', 'no_domain', 'no_anchors', 'invalid'] as $key) {
             self::assertArrayHasKey($key, $en, $key.' (en)');
             self::assertArrayHasKey($key, $de, $key.' (de)');
             self::assertNotSame('', trim((string) $de[$key]));

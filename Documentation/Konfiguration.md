@@ -118,7 +118,7 @@ wird nicht übernommen.
 
 | Schlüssel | Typ | Standard | Wirkung |
 | --------- | --- | -------- | ------- |
-| `verbose_logging` | bool | aus | Ausführlichere Protokollierung im Monolog-Kanal `contao_security_suite`. |
+| `hide_php_version_header` ‡ | bool | aus | Entfernt den PHP-Header `X-Powered-By` aus jeder Antwort. Wird von der System-Behebung gesetzt (`expose_php` selbst ist eine serverseitige Direktive und lässt sich aus einer Projektdatei nicht ändern). |
 
 ## Berichtstypen
 

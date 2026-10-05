@@ -17,6 +17,7 @@ use Vtinnovations\ContaoSecuritySuite\Enum\EventType;
 use Vtinnovations\ContaoSecuritySuite\Enum\Severity;
 use Vtinnovations\ContaoSecuritySuite\LoginIntelligence\DetectionThresholds;
 use Vtinnovations\ContaoSecuritySuite\Persistence\RetentionPolicy;
+use Vtinnovations\ContaoSecuritySuite\Protection\ProtectionConfig;
 use Vtinnovations\ContaoSecuritySuite\Persistence\SecurityEventRepository;
 
 /**
@@ -45,6 +46,8 @@ final class SecuritySuiteSettings
         private readonly SettingsChangeLog $changeLog,
         private readonly PathSanitizer $paths,
         private readonly SecurityEventRepository $events,
+        private readonly ?string $secret = null,
+        private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
     ) {
     }
 
@@ -201,9 +204,99 @@ final class SecuritySuiteSettings
         return (bool) $this->get(SettingSchema::REPORT_INCLUDE_INFORMATIONAL);
     }
 
+    public function hidePhpVersionHeader(): bool
+    {
+        return (bool) $this->get(SettingSchema::HIDE_PHP_VERSION_HEADER);
+    }
+
     public function maskIps(): bool
     {
         return (bool) $this->get(SettingSchema::PRIVACY_MASK_IPS);
+    }
+
+    public function adaptiveChallengeEnabled(): bool
+    {
+        return (bool) $this->get(SettingSchema::CHALLENGE_ENABLED);
+    }
+
+    public function adaptiveChallengeProvider(): string
+    {
+        return (string) $this->get(SettingSchema::CHALLENGE_PROVIDER);
+    }
+
+    public function adaptiveChallengeThreshold(): int
+    {
+        return (int) $this->get(SettingSchema::CHALLENGE_REPUTATION_THRESHOLD);
+    }
+
+    public function adaptiveChallengePassLifetimeMinutes(): int
+    {
+        return (int) $this->get(SettingSchema::CHALLENGE_PASS_LIFETIME);
+    }
+
+    public function backendLockdownExpiry(): string
+    {
+        return (string) $this->get(SettingSchema::LOCKDOWN_EXPIRY);
+    }
+
+    public function externalEnforcementEnabled(): bool
+    {
+        return (bool) $this->get(SettingSchema::EXTERNAL_ENABLED);
+    }
+
+    public function externalEnforcementProvider(): string
+    {
+        return (string) $this->get(SettingSchema::EXTERNAL_PROVIDER);
+    }
+
+    public function externalAutoEscalationEnabled(): bool
+    {
+        return (bool) $this->get(SettingSchema::EXTERNAL_AUTO_ESCALATION);
+    }
+
+    public function externalEscalationThreshold(): int
+    {
+        return (int) $this->get(SettingSchema::EXTERNAL_ESCALATION_THRESHOLD);
+    }
+
+    public function cloudflareZoneId(): string
+    {
+        return trim((string) $this->get(SettingSchema::CLOUDFLARE_ZONE_ID));
+    }
+
+    public function cloudflareApiToken(): string
+    {
+        return (string) $this->get(SettingSchema::CLOUDFLARE_API_TOKEN);
+    }
+
+    public function threatIntelligenceEnabled(): bool
+    {
+        return (bool) $this->get(SettingSchema::THREAT_ENABLED);
+    }
+
+    public function threatIntelligenceProvider(): string
+    {
+        return (string) $this->get(SettingSchema::THREAT_PROVIDER);
+    }
+
+    public function threatIntelligenceTtlMinutes(): int
+    {
+        return (int) $this->get(SettingSchema::THREAT_TTL_MINUTES);
+    }
+
+    public function abuseIpDbApiKey(): string
+    {
+        return (string) $this->get(SettingSchema::ABUSEIPDB_API_KEY);
+    }
+
+    public function sensitivePathProtectionEnabled(): bool
+    {
+        return (bool) $this->get(SettingSchema::HARDENING_SENSITIVE_PATHS);
+    }
+
+    public function serverGuidanceEnabled(): bool
+    {
+        return (bool) $this->get(SettingSchema::HARDENING_SERVER_GUIDANCE);
     }
 
     public function scanHistoryRetentionDays(): int
@@ -236,6 +329,28 @@ final class SecuritySuiteSettings
         return new RetentionPolicy((int) $this->get(SettingSchema::EVENT_RETENTION_DAYS));
     }
 
+    /**
+     * The Active Protection configuration the backend-login protection layer consumes. Every
+     * threshold and duration here genuinely changes what the protection listener does.
+     */
+    public function protectionConfig(): ProtectionConfig
+    {
+        return new ProtectionConfig(
+            enabled: (bool) $this->get(SettingSchema::PROTECTION_ENABLED),
+            autoBlock: (bool) $this->get(SettingSchema::PROTECTION_AUTO_BLOCK),
+            attackMode: (bool) $this->get(SettingSchema::PROTECTION_ATTACK_MODE),
+            attackModeFactor: max(2, (int) $this->get(SettingSchema::PROTECTION_ATTACK_MODE_FACTOR)),
+            windowSeconds: max(60, (int) $this->get(SettingSchema::PROTECTION_WINDOW_MINUTES) * 60),
+            ipThreshold: (int) $this->get(SettingSchema::PROTECTION_IP_THRESHOLD),
+            ipUsernameThreshold: (int) $this->get(SettingSchema::PROTECTION_IP_USER_THRESHOLD),
+            sprayThreshold: (int) $this->get(SettingSchema::PROTECTION_SPRAY_THRESHOLD),
+            firstBlockSeconds: (int) $this->get(SettingSchema::PROTECTION_BLOCK_FIRST_MINUTES) * 60,
+            repeatBlockSeconds: (int) $this->get(SettingSchema::PROTECTION_BLOCK_REPEAT_MINUTES) * 60,
+            severeBlockSeconds: (int) $this->get(SettingSchema::PROTECTION_BLOCK_SEVERE_MINUTES) * 60,
+            trustedSources: array_values(array_filter(array_map('strval', (array) $this->get(SettingSchema::PROTECTION_TRUSTED_SOURCES)))),
+        );
+    }
+
     // ---- update ---------------------------------------------------------
 
     /**
@@ -243,6 +358,10 @@ final class SecuritySuiteSettings
      */
     public function update(array $rawValues, string $actor): SettingsUpdateResult
     {
+        // Defence in depth: changing Security Suite configuration is Pro, whichever caller reaches it
+        // (null = not gated, for the unit tests that exercise the store itself).
+        $this->entitlement?->mustAllow(\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy::SETTINGS);
+
         $current = $this->resolveAll();
         $toStore = [];
         $changed = [];
@@ -268,17 +387,40 @@ final class SecuritySuiteSettings
                 continue;
             }
 
+            if (SettingSchema::NOTIFICATION_RECIPIENTS === $key) {
+                $addresses = array_values(array_filter(array_map('trim', preg_split('/[;,\r\n]+/', (string) $parsed) ?: [])));
+                if (count($addresses) > 10 || [] !== array_filter($addresses, static fn (string $address): bool => false === filter_var($address, FILTER_VALIDATE_EMAIL))) {
+                    $errors[] = '"'.SettingSchema::NOTIFICATION_RECIPIENTS.'": one or more addresses are invalid.';
+                    continue;
+                }
+                $parsed = implode(', ', $addresses);
+            }
+
             if (SettingType::Paths === $def->type) {
                 $result = $this->paths->sanitizeAll((array) $parsed);
                 $errors = array_merge($errors, $result['errors']);
                 $parsed = $result['paths'];
             }
 
+            // A blank secret means "leave the existing credential unchanged".
+            if (SettingType::Secret === $def->type && '' === (string) $parsed && '' !== (string) ($current[$key] ?? '')) {
+                continue;
+            }
+
             if ($this->normalise($parsed) === $this->normalise($current[$key] ?? $def->default)) {
                 continue;
             }
 
-            $toStore[$key] = $def->serialize($parsed);
+            $storedValue = $def->serialize($parsed);
+            if (SettingType::Secret === $def->type) {
+                $storedValue = (new SecretCipher($this->secret))->encrypt($storedValue);
+                if (null === $storedValue) {
+                    $errors[] = sprintf('"%s": encrypted secret storage is unavailable.', $key);
+                    continue;
+                }
+            }
+
+            $toStore[$key] = $storedValue;
             $changed[] = $key;
 
             if ($def->securityRelevant) {
@@ -286,8 +428,8 @@ final class SecuritySuiteSettings
                 $this->changeLog->record(
                     $key,
                     $def->group,
-                    $def->loggable($current[$key] ?? $def->default),
-                    $def->loggable($parsed),
+                    SettingType::Secret === $def->type ? '[configured]' : $def->loggable($current[$key] ?? $def->default),
+                    SettingType::Secret === $def->type ? '[configured]' : $def->loggable($parsed),
                     $actor,
                 );
             }
@@ -327,9 +469,11 @@ final class SecuritySuiteSettings
         $out = [];
 
         foreach ($this->schema->definitions() as $key => $def) {
-            $out[$key] = \array_key_exists($key, $stored)
-                ? $def->deserialize($stored[$key])
-                : $def->default;
+            $value = \array_key_exists($key, $stored) ? $def->deserialize($stored[$key]) : $def->default;
+            if (SettingType::Secret === $def->type && \array_key_exists($key, $stored)) {
+                $value = (new SecretCipher($this->secret))->decrypt((string) $stored[$key]) ?? '';
+            }
+            $out[$key] = $value;
         }
 
         return $this->resolved = $out;

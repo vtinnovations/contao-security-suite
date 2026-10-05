@@ -42,6 +42,33 @@ final readonly class RemediationPlan
         return \count($this->safe) + \count($this->confirm) + \count($this->manual);
     }
 
+    /**
+     * Items the Suite cannot run itself but can guide to completion: assisted checks and an
+     * automatic fix that is not currently runnable (a prerequisite is missing).
+     *
+     * @return list<RemediationPlanItem>
+     */
+    public function review(): array
+    {
+        return array_values(array_filter(
+            $this->manual,
+            static fn (RemediationPlanItem $i): bool => \Vtinnovations\ContaoSecuritySuite\Enum\RemediationClass::Assisted === $i->class
+                || ($i->class->isAutomatic() && !$i->eligible),
+        ));
+    }
+
+    /**
+     * Items that genuinely need a person or infrastructure the application cannot reach.
+     *
+     * @return list<RemediationPlanItem>
+     */
+    public function manualOnly(): array
+    {
+        $review = array_map(static fn (RemediationPlanItem $i): int => $i->finding->id, $this->review());
+
+        return array_values(array_filter($this->manual, static fn (RemediationPlanItem $i): bool => !\in_array($i->finding->id, $review, true)));
+    }
+
     public function autoFixableCount(): int
     {
         return \count($this->safe) + \count($this->confirm);

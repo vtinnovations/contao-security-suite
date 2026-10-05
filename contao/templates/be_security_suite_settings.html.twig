@@ -55,6 +55,18 @@
 			<textarea class="secsuite-field__control secsuite-mono" name="{{ key }}" rows="3" placeholder="config/custom&#10;templates/site">{{ view.pathLines(key)|join('\n') }}</textarea>
 			<span class="secsuite-field__label secsuite-muted">{{ hint ?: 'One project-relative path per line. "../" traversal and absolute paths are rejected.' }}</span>
 		</label>
+	{% elseif def.type.value == 'iplist' %}
+		<label class="secsuite-field secsuite-field--wide">
+			<span class="secsuite-field__label">{{ label }}</span>
+			<textarea class="secsuite-field__control secsuite-mono" name="{{ key }}" rows="3" placeholder="203.0.113.10&#10;203.0.113.0/24&#10;2001:db8::/48">{{ (view.value(key) is iterable ? view.value(key)|join('\n') : view.value(key)) }}</textarea>
+			<span class="secsuite-field__label secsuite-muted">{{ hint ?: 'One exact IPv4/IPv6 address or CIDR range per line. Malformed values are rejected.' }}</span>
+		</label>
+	{% elseif def.type.value == 'secret' %}
+		<label class="secsuite-field secsuite-field--wide">
+			<span class="secsuite-field__label">{{ label }}</span>
+			<input class="secsuite-field__control" type="password" name="{{ key }}" value="" maxlength="512" autocomplete="new-password" placeholder="{{ val ? 'Configured — enter a replacement to change it' : 'Not configured' }}">
+			<span class="secsuite-field__label secsuite-muted">{{ hint }}</span>
+		</label>
 	{% else %}
 		<label class="secsuite-field secsuite-field--wide">
 			<span class="secsuite-field__label">{{ label }}</span>
@@ -102,6 +114,15 @@
 						<pre class="secsuite-cspcode">{{ view.directScanCommand }}</pre>
 						<span class="secsuite-muted">{{ s.scheduleHonest ?? 'The Security Suite cannot verify that cron actually runs — this panel only reflects the configured intent.' }}
 							{{ s.scheduleCurrent ?? 'Current:' }} <b>{{ view.scheduledScansEnabled ? (s.on ?? 'enabled') : (s.off ?? 'disabled') }}{{ view.scheduledScansEnabled ? ', ' ~ view.scanFrequency }}</b></span>
+					</div></div>
+				{% endif %}
+				{% if groupKey == 'hardening' and view.apacheHardeningSnippet %}
+					<div class="secsuite-callout" data-token="info"><div>
+						<b>{{ s.hardeningGuidanceTitle ?? 'Static-file hardening guidance' }}</b>
+						{{ s.hardeningGuidanceBody ?? 'These snippets are optional and inactive until you add them to the matching server configuration. They protect files that may be served before Contao/PHP can inspect the request.' }}
+						<details><summary>{{ s.apacheSnippet ?? 'Apache configuration' }}</summary><pre class="secsuite-cspcode">{{ view.apacheHardeningSnippet }}</pre></details>
+						<details><summary>{{ s.nginxSnippet ?? 'nginx configuration' }}</summary><pre class="secsuite-cspcode">{{ view.nginxHardeningSnippet }}</pre></details>
+						<span class="secsuite-muted">{{ view.hardeningLimitation }}</span>
 					</div></div>
 				{% endif %}
 

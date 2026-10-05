@@ -48,8 +48,79 @@ final readonly class SettingDefinition
             SettingType::Int => $this->parseInt($raw),
             SettingType::Enum => \is_string($raw) && \in_array($raw, $this->options ?? [], true) ? $raw : null,
             SettingType::Text => \is_string($raw) ? mb_substr(trim($raw), 0, 255) : null,
+            SettingType::Secret => \is_string($raw) ? mb_substr(trim($raw), 0, 512) : null,
             SettingType::Paths => $this->parsePaths($raw),
+            SettingType::IpList => $this->parseIpList($raw),
         };
+    }
+
+    /**
+     * Strict: the whole value is rejected if ANY line is not an exact IPv4/IPv6
+     * address or a valid CIDR range. Deduplicated, capped, order preserved.
+     *
+     * @return list<string>|null
+     */
+    private function parseIpList(mixed $raw): ?array
+    {
+        if (\is_array($raw)) {
+            $lines = $raw;
+        } elseif (\is_string($raw)) {
+            $lines = preg_split('/[\r\n,]+/', $raw) ?: [];
+        } else {
+            return null;
+        }
+
+        $out = [];
+
+        foreach ($lines as $line) {
+            $line = trim((string) $line);
+
+            if ('' === $line) {
+                continue;
+            }
+
+            if (!self::isValidIpOrCidr($line)) {
+                return null;
+            }
+
+            $out[] = $line;
+
+            if (\count($out) >= 200) {
+                break;
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
+    /** Public helper: an exact IPv4/IPv6 address, or an IPv4/IPv6 CIDR range. */
+    public static function isValidIpOrCidr(string $value): bool
+    {
+        if (false !== filter_var($value, FILTER_VALIDATE_IP)) {
+            return true;
+        }
+
+        if (!str_contains($value, '/')) {
+            return false;
+        }
+
+        [$addr, $prefix] = explode('/', $value, 2);
+
+        if (!ctype_digit($prefix)) {
+            return false;
+        }
+
+        $prefix = (int) $prefix;
+
+        if (false !== filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return $prefix >= 0 && $prefix <= 32;
+        }
+
+        if (false !== filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            return $prefix >= 0 && $prefix <= 128;
+        }
+
+        return false;
     }
 
     private function parseInt(mixed $raw): ?int
@@ -109,8 +180,8 @@ final readonly class SettingDefinition
         return match ($this->type) {
             SettingType::Bool => $value ? '1' : '0',
             SettingType::Int => (string) (int) $value,
-            SettingType::Enum, SettingType::Text => (string) $value,
-            SettingType::Paths => implode("\n", (array) $value),
+            SettingType::Enum, SettingType::Text, SettingType::Secret => (string) $value,
+            SettingType::Paths, SettingType::IpList => implode("\n", (array) $value),
         };
     }
 
@@ -123,14 +194,18 @@ final readonly class SettingDefinition
             SettingType::Bool => '1' === $stored,
             SettingType::Int => (int) $stored,
             SettingType::Enum => \in_array($stored, $this->options ?? [], true) ? $stored : $this->default,
-            SettingType::Text => $stored,
-            SettingType::Paths => array_values(array_filter(array_map('trim', preg_split('/\n/', $stored) ?: []), static fn (string $p): bool => '' !== $p)),
+            SettingType::Text, SettingType::Secret => $stored,
+            SettingType::Paths, SettingType::IpList => array_values(array_filter(array_map('trim', preg_split('/\n/', $stored) ?: []), static fn (string $p): bool => '' !== $p)),
         };
     }
 
     /** A short, safe representation for the change log (never a secret; the store holds none). */
     public function loggable(mixed $value): string
     {
+        if (SettingType::Secret === $this->type) {
+            return '' === trim((string) $value) ? '[not configured]' : '[configured]';
+        }
+
         return mb_substr($this->serialize($value), 0, 255);
     }
 }

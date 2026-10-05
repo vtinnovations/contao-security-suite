@@ -24,14 +24,26 @@ final class CspException extends \RuntimeException
     /** @var list<CspValidationIssue> */
     public array $issues = [];
 
+    /** Translation key under MSC.securitySuite.cspPage.message (the UI shows the translated text). */
+    public string $key = '';
+
+    /** @var list<int|string> */
+    public array $params = [];
+
     public static function notARoot(int $pageId): self
     {
-        return new self(\sprintf('Page %d is not a Contao website root.', $pageId));
+        $e = new self(\sprintf('Page %d is not a Contao website root.', $pageId));
+        $e->key = 'errorNotRoot';
+
+        return $e;
     }
 
     public static function unknownRoot(): self
     {
-        return new self('No website root was selected.');
+        $e = new self('No website root was selected.');
+        $e->key = 'errorNoRoot';
+
+        return $e;
     }
 
     /**
@@ -41,12 +53,26 @@ final class CspException extends \RuntimeException
     {
         $e = new self('The compiled Content Security Policy is not valid and was not applied.');
         $e->issues = $issues;
+        $e->key = 'errorInvalidPolicy';
 
         return $e;
     }
 
     public static function noBackup(int $pageId): self
     {
-        return new self(\sprintf('There is no previous CSP configuration recorded for website root %d.', $pageId));
+        $e = new self(\sprintf('There is no previous CSP configuration recorded for website root %d.', $pageId));
+        $e->key = 'errorNoBackup';
+        $e->params = [$pageId];
+
+        return $e;
+    }
+
+    public static function verificationFailed(int $pageId): self
+    {
+        $e = new self(\sprintf('The native CSP of website root %d did not match the generated policy after writing; nothing was changed.', $pageId));
+        $e->key = 'errorVerification';
+        $e->params = [$pageId];
+
+        return $e;
     }
 }

@@ -29,7 +29,7 @@ final readonly class RemediationPreview
 {
     /**
      * @param list<string> $changes      concrete changes the Suite will make (safe summaries, never secrets)
-     * @param list<string> $instructions manual steps (assisted / manual only)
+     * @param list<string> $instructions concrete steps (assisted / manual, or an automatic fix that cannot run right now)
      */
     public function __construct(
         public RemediationClass $class,
@@ -43,6 +43,12 @@ final readonly class RemediationPreview
         public ?string $assistLabelKey = null,
         public array $instructions = [],
         public ?string $instructionKey = null,
+        /** How the Suite will prove the fix worked (shown before applying). */
+        public ?string $verification = null,
+        /** Why the Suite cannot do this itself (assisted / manual only). */
+        public ?string $manualReason = null,
+        /** @var list<array{label: string, url: string}> */
+        public array $links = [],
     ) {
     }
 }

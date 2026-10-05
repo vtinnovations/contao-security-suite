@@ -15,6 +15,7 @@ namespace Vtinnovations\ContaoSecuritySuite\Edition;
 
 use Vtinnovations\ContaoSecuritySuite\Persistence\EditionNotes;
 use Vtinnovations\ContaoSecuritySuite\Persistence\EditionRecordStore;
+use Vtinnovations\ContaoSecuritySuite\Persistence\EditionTombstone;
 use Vtinnovations\ContaoSecuritySuite\Persistence\ExchangeJournal;
 use Vtinnovations\ContaoSecuritySuite\Security\ReleaseAnchors;
 use Vtinnovations\ContaoSecuritySuite\Security\SealedPackageReader;
@@ -71,6 +72,7 @@ final class EditionRegistrar
         private readonly ExchangeJournal $journal,
         private readonly HostInventory $hosts,
         private readonly ReleaseAnchors $anchors,
+        private readonly EditionTombstone $tombstone,
     ) {
     }
 
@@ -119,9 +121,13 @@ final class EditionRegistrar
     /**
      * Applies an already authenticated vendor delivery.
      *
-     * The caller has proven the request; this proves the package, and refuses anything that is not
-     * strictly newer than what is installed. An older revision is refused even when it is genuinely
-     * signed — replaying yesterday's record is exactly how a downgrade would be staged.
+     * The caller has proven the *request*; this proves the *package*. Authenticity and entitlement
+     * are separate: a signed `revoked` or `expired` state is authentic and is applied as an
+     * authoritative transition — it is never rejected as an unverified packet. Only a state that is
+     * neither a valid grant nor an authentic negative is refused.
+     *
+     * Everything is judged against the highest version ever accepted here, grant or revocation, so
+     * replaying an older revision cannot stage a downgrade or undo a revocation.
      *
      * @param array<string, mixed> $data
      *
@@ -129,40 +135,90 @@ final class EditionRegistrar
      */
     public function applyDelivery(array $data, string $requestId, string $nonce, string $bodyHash): array
     {
-        $installed = $this->resolver->authenticatedVersion();
+        $installed = $this->resolver->highestAcceptedVersion();
         $domain    = $this->hosts->normalize((string) ($data['domain'] ?? ''));
 
         if (null === $domain) {
-            return ['status' => 'unauthorized', 'code' => 401, 'version' => $installed];
+            return $this->deliveryResult('unauthorized', 401, $installed);
         }
 
-        $bytes = $this->reader->open(
-            (string) ($data['license_payload_b64'] ?? ''),
-            \is_array($data['integrity'] ?? null) ? $data['integrity'] : [],
-        );
+        $seal  = \is_array($data['integrity'] ?? null) ? $data['integrity'] : [];
+        $bytes = $this->reader->open((string) ($data['license_payload_b64'] ?? ''), $seal);
 
         if (null === $bytes) {
-            return ['status' => 'unauthorized', 'code' => 401, 'version' => $installed];
+            return $this->deliveryResult('unauthorized', 401, $installed);
         }
 
-        $state = $this->resolver->evaluate($bytes, $domain);
+        $state = $this->resolver->evaluateAuthoritative($bytes, $domain);
 
-        if (!$state->valid) {
-            return ['status' => 'unauthorized', 'code' => 401, 'version' => $installed];
+        if ((!$state->valid && !$state->authentic) || $state->version < 1) {
+            return $this->deliveryResult('unauthorized', 401, $installed);
         }
 
         if ($state->version <= $installed) {
-            return ['status' => 'rejected', 'code' => 409, 'version' => $installed];
+            return $this->deliveryResult('rejected', 409, $installed);
         }
 
-        if (!$this->activateBytes($bytes, $data['integrity'] ?? null, $domain)) {
-            return ['status' => 'error', 'code' => 500, 'version' => $installed];
+        return $state->valid
+            ? $this->applyPositiveDelivery($bytes, $seal, $domain, $state, $requestId, $nonce, $bodyHash, $installed)
+            : $this->applyNegativeDelivery($bytes, $seal, $domain, $state, $requestId, $nonce, $bodyHash, $installed);
+    }
+
+    /**
+     * @param array<string, mixed> $seal
+     *
+     * @return array{status: string, code: int, version: int}
+     */
+    private function applyPositiveDelivery(string $bytes, array $seal, string $domain, EditionState $state, string $requestId, string $nonce, string $bodyHash, int $installed): array
+    {
+        if (!$this->activateBytes($bytes, $seal, fn (string $candidate): bool => $this->resolver->evaluate($candidate, $domain)->valid)) {
+            return $this->deliveryResult('error', 500, $installed);
         }
 
+        // Advance the rollback floor: from now on nothing at or below this version can be applied.
+        $this->tombstone->remember($state->version, 'valid', $domain);
         $this->notes->recordVerification($state->package);
         $this->journal->remember($requestId, $nonce, $bodyHash, $state->version);
 
-        return ['status' => 'updated', 'code' => 200, 'version' => $state->version];
+        return $this->deliveryResult('updated', 200, $state->version);
+    }
+
+    /**
+     * A cryptographically authentic negative entitlement — a revocation (usually one half of a
+     * domain transfer) or a signed expiry. The tombstone is written first so the withdrawal survives
+     * even if the record file itself cannot be rewritten, and survives an administrator restoring an
+     * older, historically valid `record.json` from a backup.
+     *
+     * @param array<string, mixed> $seal
+     *
+     * @return array{status: string, code: int, version: int}
+     */
+    private function applyNegativeDelivery(string $bytes, array $seal, string $domain, EditionState $state, string $requestId, string $nonce, string $bodyHash, int $installed): array
+    {
+        $status = EditionState::REVOKED === $state->reason ? 'revoked' : 'expired';
+
+        if (!$this->tombstone->remember($state->version, $status, $domain, $bytes, [] !== $seal ? $seal : null)) {
+            return $this->deliveryResult('error', 500, $installed);
+        }
+
+        // Replace the stored record with the signed negative state so the offline resolver and the
+        // administrator panel reflect it directly. A write failure here is not fatal — the tombstone
+        // already fails the entitlement closed.
+        $this->activateBytes($bytes, $seal, fn (string $candidate): bool => $this->resolver->evaluateAuthoritative($candidate, $domain)->authentic);
+
+        // No "recently verified" halo on a withdrawal: the background refresh should re-check.
+        $this->notes->invalidate();
+        $this->journal->remember($requestId, $nonce, $bodyHash, $state->version);
+
+        return $this->deliveryResult('updated', 200, $state->version);
+    }
+
+    /**
+     * @return array{status: string, code: int, version: int}
+     */
+    private function deliveryResult(string $status, int $code, int $version): array
+    {
+        return ['status' => $status, 'code' => $code, 'version' => $version];
     }
 
     /**
@@ -211,15 +267,17 @@ final class EditionRegistrar
             return $this->result(self::REJECTED);
         }
 
-        // A refresh may keep the version (nothing changed) but must never move it backwards.
-        if ($state->version < $currentVersion) {
+        // A refresh may keep the version (nothing changed) but must never move it backwards — past
+        // the record it holds or past any revocation already recorded here.
+        if ($state->version < max($currentVersion, $this->tombstone->version())) {
             return $this->result(self::REJECTED);
         }
 
-        if (!$this->activateBytes($bytes, $response['seal'], $domain)) {
+        if (!$this->activateBytes($bytes, $response['seal'], fn (string $candidate): bool => $this->resolver->evaluate($candidate, $domain)->valid)) {
             return $this->result(self::STORE_FAILED);
         }
 
+        $this->tombstone->remember($state->version, 'valid', $domain);
         $this->notes->recordVerification($state->package);
 
         return $this->result(self::OK, $state->tier);
@@ -227,15 +285,18 @@ final class EditionRegistrar
 
     /**
      * @param array<string, mixed>|mixed $seal
+     * @param callable(string): bool     $verify what "acceptable on disk" means — a valid grant for
+     *                                           a positive activation, an authentic state for a
+     *                                           delivered negative one
      */
-    private function activateBytes(string $bytes, mixed $seal, string $domain): bool
+    private function activateBytes(string $bytes, mixed $seal, callable $verify): bool
     {
         $applied = $this->store->replace(
             $bytes,
             \is_array($seal) && [] !== $seal ? $seal : null,
             // Re-judged from what actually landed on disk, both before and after activation. The
             // store rolls back to the previous pair if this ever says no.
-            fn (string $candidate): bool => $this->resolver->evaluate($candidate, $domain)->valid,
+            $verify,
         );
 
         // Whatever happened, the memoised result describes the previous file.

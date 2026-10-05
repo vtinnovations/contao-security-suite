@@ -15,14 +15,14 @@ namespace Vtinnovations\ContaoSecuritySuite\Remediation\Handler;
 
 use Vtinnovations\ContaoSecuritySuite\Csp\SiteRootProvider;
 use Vtinnovations\ContaoSecuritySuite\Enum\RemediationClass;
-use Vtinnovations\ContaoSecuritySuite\Headers\AppHeaderPolicy;
 use Vtinnovations\ContaoSecuritySuite\Headers\HeaderApplicator;
 use Vtinnovations\ContaoSecuritySuite\Headers\HeaderConfigRepository;
 use Vtinnovations\ContaoSecuritySuite\Headers\HeaderPresetRegistry;
 use Vtinnovations\ContaoSecuritySuite\Persistence\FindingRecord;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationApplication;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationEligibility;
-use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationHandler;
+use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
+use Vtinnovations\ContaoSecuritySuite\Headers\HeaderPolicySnapshot;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationPreview;
 
 /**
@@ -38,7 +38,7 @@ use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationPreview;
  *
  * It never touches .htaccess, the web-server config, HSTS or CSP.
  */
-final class HeaderRemediationHandler implements RemediationHandler
+final class HeaderRemediationHandler extends AbstractRemediationHandler
 {
     /** Presets that already satisfy the recommended baseline, so we leave them. */
     private const AT_LEAST_RECOMMENDED = [HeaderPresetRegistry::RECOMMENDED, HeaderPresetRegistry::STRICT];
@@ -48,7 +48,9 @@ final class HeaderRemediationHandler implements RemediationHandler
         private readonly HeaderConfigRepository $configs,
         private readonly HeaderApplicator $applicator,
         private readonly HeaderPresetRegistry $presets,
+        ?RemediationText $text = null,
     ) {
+        $this->useText($text);
     }
 
     public function key(): string
@@ -79,27 +81,28 @@ final class HeaderRemediationHandler implements RemediationHandler
         return new RemediationPreview(
             class: RemediationClass::AutoConfirm,
             currentState: [] === $labels
-                ? 'Every website root already has the recommended security headers managed by the Security Suite.'
-                : \sprintf('%d website root(s) do not send the recommended security headers at the application level: %s', \count($labels), implode(', ', $labels)),
-            proposedState: 'The Security Suite will send X-Content-Type-Options, Referrer-Policy, X-Frame-Options (SAMEORIGIN) and a conservative Permissions-Policy for these roots — added only when the response does not already carry them.',
-            whyItHelps: 'These headers block MIME-type sniffing, limit referrer leakage and provide a clickjacking fallback, with no impact on normal page rendering.',
-            compatibilityImpact: 'Low. X-Frame-Options: SAMEORIGIN can stop the site being embedded in a third-party iframe; if you rely on that, choose the CSP module instead. Nothing else affects functionality.',
+                ? $this->t('headers.currentNone')
+                : $this->t('headers.current', [\count($labels), implode(', ', $labels)]),
+            proposedState: $this->t('headers.proposed'),
+            whyItHelps: $this->t('headers.why'),
+            compatibilityImpact: $this->t('headers.compat'),
             rollbackAvailable: true,
             changes: array_map(
-                static fn (array $t): string => \sprintf('%s: apply the "recommended" header preset', $t['label']),
+                fn (array $t): string => $this->t('headers.change', [$t['label']]),
                 $targets,
             ),
+            verification: $this->t('headers.verify'),
         );
     }
 
     public function canRun(FindingRecord $finding): RemediationEligibility
     {
         if ([] === $this->roots->roots()) {
-            return RemediationEligibility::no('There are no website roots to apply headers to.');
+            return RemediationEligibility::no($this->t('headers.noRoots'));
         }
 
         if ([] === $this->targetRoots()) {
-            return RemediationEligibility::no('Every website root is already covered by the recommended headers.');
+            return RemediationEligibility::no($this->t('headers.covered'));
         }
 
         return RemediationEligibility::yes();
@@ -110,7 +113,7 @@ final class HeaderRemediationHandler implements RemediationHandler
         $targets = $this->targetRoots();
 
         if ([] === $targets) {
-            return RemediationApplication::noop('Every website root is already covered by the recommended headers.');
+            return RemediationApplication::noop($this->t('headers.covered'));
         }
 
         $snapshot = [];
@@ -120,11 +123,7 @@ final class HeaderRemediationHandler implements RemediationHandler
             $pageId = $target['pageId'];
             $before = $this->configs->forPage($pageId);
 
-            $snapshot[(string) $pageId] = [
-                'managed' => $before->managed,
-                'preset' => $before->preset,
-                'policy' => $this->policyToArray($before->policy),
-            ];
+            $snapshot[(string) $pageId] = HeaderPolicySnapshot::capture($before);
 
             $this->applicator->apply(
                 $pageId,
@@ -133,11 +132,11 @@ final class HeaderRemediationHandler implements RemediationHandler
                 $actor,
             );
 
-            $changes[] = \sprintf('%s: recommended security headers applied', $target['label']);
+            $changes[] = $this->t('headers.applied', [$target['label']]);
         }
 
         return new RemediationApplication(
-            summary: \sprintf('Applied the recommended security-header preset to %d website root(s).', \count($targets)),
+            summary: $this->t('headers.summary', [\count($targets)]),
             changes: $changes,
             rollbackAvailable: true,
             snapshot: ['roots' => $snapshot],
@@ -164,7 +163,7 @@ final class HeaderRemediationHandler implements RemediationHandler
             $this->applicator->apply(
                 $pageId,
                 (string) ($state['preset'] ?? HeaderPresetRegistry::CUSTOM),
-                $this->policyFromArray((array) ($state['policy'] ?? [])),
+                HeaderPolicySnapshot::policyFromArray((array) ($state['policy'] ?? [])),
                 $actor,
             );
         }
@@ -188,46 +187,5 @@ final class HeaderRemediationHandler implements RemediationHandler
         }
 
         return $targets;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function policyToArray(AppHeaderPolicy $policy): array
-    {
-        return [
-            'contentTypeOptions' => $policy->contentTypeOptions,
-            'referrerPolicy' => $policy->referrerPolicy,
-            'frameOptions' => $policy->frameOptions,
-            'permissionsPolicy' => $policy->permissionsPolicy,
-            'crossOriginOpenerPolicy' => $policy->crossOriginOpenerPolicy,
-            'crossOriginResourcePolicy' => $policy->crossOriginResourcePolicy,
-            'crossOriginEmbedderPolicy' => $policy->crossOriginEmbedderPolicy,
-            'customHeaders' => $policy->customHeaders,
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     */
-    private function policyFromArray(array $data): AppHeaderPolicy
-    {
-        return new AppHeaderPolicy(
-            contentTypeOptions: (bool) ($data['contentTypeOptions'] ?? true),
-            referrerPolicy: self::nullableString($data['referrerPolicy'] ?? null),
-            frameOptions: self::nullableString($data['frameOptions'] ?? null),
-            permissionsPolicy: array_map('strval', (array) ($data['permissionsPolicy'] ?? [])),
-            crossOriginOpenerPolicy: self::nullableString($data['crossOriginOpenerPolicy'] ?? null),
-            crossOriginResourcePolicy: self::nullableString($data['crossOriginResourcePolicy'] ?? null),
-            crossOriginEmbedderPolicy: self::nullableString($data['crossOriginEmbedderPolicy'] ?? null),
-            customHeaders: array_map('strval', (array) ($data['customHeaders'] ?? [])),
-        );
-    }
-
-    private static function nullableString(mixed $value): ?string
-    {
-        $value = null !== $value ? trim((string) $value) : '';
-
-        return '' === $value ? null : $value;
     }
 }

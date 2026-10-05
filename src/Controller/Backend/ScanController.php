@@ -26,7 +26,10 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Component\Security\Csrf\CsrfToken;
+use Vtinnovations\ContaoSecuritySuite\Edition\EntitlementDeniedException;
+use Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy;
 use Vtinnovations\ContaoSecuritySuite\Enum\ScanTrigger;
+use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
 use Vtinnovations\ContaoSecuritySuite\Navigation\SecuritySuiteModule;
 use Vtinnovations\ContaoSecuritySuite\Scan\ScanRunner;
 use Vtinnovations\ContaoSecuritySuite\Scan\ScanSummary;
@@ -51,7 +54,9 @@ final class ScanController
         private readonly RouterInterface $router,
         private readonly ContaoFramework $framework,
         private readonly string $csrfTokenName,
+        private readonly EntitlementPolicy $entitlement,
         private readonly ?LoggerInterface $logger = null,
+        private readonly RemediationText $text = new RemediationText(),
     ) {
     }
 
@@ -69,6 +74,14 @@ final class ScanController
             throw new AccessDeniedException('Not allowed to run a Security Suite scan.');
         }
 
+        // A signed valid licence (Free or Pro) is required to run an audit. Unlicensed is NOT Free. The
+        // scan service enforces the same rule itself; this check only gives a friendly answer.
+        if (!$this->entitlement->canAnalyse()) {
+            Message::addError($this->text->t('scan.licenceRequired'));
+
+            return $this->dashboard();
+        }
+
         try {
             $user = $this->security->getUser();
             $actor = $user instanceof BackendUser && \is_string($user->username) && '' !== $user->username ? $user->username : null;
@@ -76,11 +89,18 @@ final class ScanController
             $summary = $this->scanRunner->run(ScanTrigger::Manual, $actor);
 
             Message::addConfirmation($this->message($summary));
+        } catch (EntitlementDeniedException) {
+            Message::addError($this->text->t('scan.licenceRequired'));
         } catch (\Throwable $e) {
             $this->logger?->error('Security Suite manual scan failed.', ['exception' => $e::class, 'message' => $e->getMessage()]);
-            Message::addError('The security audit could not be completed. See the application log for details.');
+            Message::addError($this->text->t('scan.failed'));
         }
 
+        return $this->dashboard();
+    }
+
+    private function dashboard(): RedirectResponse
+    {
         return new RedirectResponse(
             $this->router->generate('contao_backend', ['do' => SecuritySuiteModule::Dashboard->value]),
         );
@@ -89,18 +109,18 @@ final class ScanController
     private function message(ScanSummary $summary): string
     {
         $parts = [\sprintf(
-            'Security audit completed: %d checks, %d passed, %d finding(s) open.',
+            $this->text->t('scan.done'),
             $summary->totalChecks,
             $summary->passedChecks,
             $summary->openFindingsTotal(),
         )];
 
         if ($summary->score->hasScore()) {
-            $parts[] = \sprintf('Score: %d/100 (based on %d implemented checks).', $summary->score->total, $summary->score->implementedCheckCount);
+            $parts[] = \sprintf($this->text->t('scan.score'), $summary->score->total, $summary->score->implementedCheckCount);
         }
 
         if ($summary->erroredChecks() > 0) {
-            $parts[] = \sprintf('%d check(s) could not run.', $summary->erroredChecks());
+            $parts[] = \sprintf($this->text->t('scan.errored'), $summary->erroredChecks());
         }
 
         return implode(' ', $parts);

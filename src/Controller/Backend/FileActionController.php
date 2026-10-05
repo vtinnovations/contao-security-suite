@@ -30,12 +30,14 @@ use Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy;
 use Vtinnovations\ContaoSecuritySuite\Enum\EventType;
 use Vtinnovations\ContaoSecuritySuite\Enum\ScanTrigger;
 use Vtinnovations\ContaoSecuritySuite\Enum\Severity;
+use Vtinnovations\ContaoSecuritySuite\Files\FileChange;
 use Vtinnovations\ContaoSecuritySuite\Files\FileFinding;
 use Vtinnovations\ContaoSecuritySuite\Files\FileRemediationException;
 use Vtinnovations\ContaoSecuritySuite\Files\FileRemediationService;
 use Vtinnovations\ContaoSecuritySuite\Files\FileSecurityScanner;
 use Vtinnovations\ContaoSecuritySuite\Navigation\SecuritySuiteModule;
 use Vtinnovations\ContaoSecuritySuite\Persistence\SecurityEventRepository;
+use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
 use Vtinnovations\ContaoSecuritySuite\Scan\ScanRunner;
 
 /**
@@ -66,6 +68,7 @@ final class FileActionController
         private readonly EntitlementPolicy $entitlement,
         private readonly string $csrfTokenName,
         private readonly ?LoggerInterface $logger = null,
+        private readonly RemediationText $text = new RemediationText(),
     ) {
     }
 
@@ -90,24 +93,35 @@ final class FileActionController
         $path = trim((string) $request->request->get('path'));
         $actor = $this->actor();
 
-        // The path must be one the CURRENT scan flags as a sensitive exposure — the
-        // request cannot name an arbitrary file (#6, #32).
+        // The path must be one the CURRENT scan flags — a sensitive exposure, a suspicious or
+        // disguised upload, or a file ADDED since the integrity baseline. The request can never
+        // name an arbitrary file (#6, #32).
         $this->scanner->reset();
-        $exposed = array_map(
-            static fn (FileFinding $f): string => $f->path,
-            $this->scanner->scan()->findingsOfKind(FileFinding::KIND_SENSITIVE),
-        );
+        $scan = $this->scanner->scan();
+        $sensitive = array_map(static fn (FileFinding $f): string => $f->path, $scan->findingsOfKind(FileFinding::KIND_SENSITIVE));
+        $content = array_map(static fn (FileFinding $f): string => $f->path, [
+            ...$scan->findingsOfKind(FileFinding::KIND_SUSPICIOUS),
+            ...$scan->findingsOfKind(FileFinding::KIND_MIME_MISMATCH),
+        ]);
 
-        if ('' === $path || !\in_array($path, $exposed, true) || !$this->files->isRemediable($path)) {
-            Message::addError('That file is not a current sensitive-exposure finding, or the Security Suite may not act on it.');
+        foreach ($scan->changes as $change) {
+            if (FileChange::ADDED === $change->type) {
+                $content[] = $change->path;
+            }
+        }
+
+        $scope = \in_array($path, $sensitive, true) ? FileRemediationService::SCOPE_PUBLIC : (\in_array($path, $content, true) ? FileRemediationService::SCOPE_CONTENT : null);
+
+        if ('' === $path || null === $scope || !$this->files->isRemediable($path, $scope)) {
+            Message::addError($this->text->t('controller.fileNotEligible'));
 
             return $this->back();
         }
 
         try {
             match ($action) {
-                'quarantine' => $this->quarantine($path, $actor),
-                'delete' => $this->delete($path, $actor),
+                'quarantine' => $this->quarantine($path, $actor, $scope),
+                'delete' => $this->delete($path, $actor, $scope),
                 default => throw new AccessDeniedException('Unknown file action.'),
             };
         } catch (AccessDeniedException $e) {
@@ -118,7 +132,7 @@ final class FileActionController
             return $this->back();
         } catch (\Throwable $e) {
             $this->logger?->error('Security Suite file action failed.', ['action' => $action, 'message' => $e->getMessage()]);
-            Message::addError('The file action could not be completed. See the application log for details.');
+            Message::addError($this->text->t('controller.fileFailed'));
 
             return $this->back();
         }
@@ -135,9 +149,9 @@ final class FileActionController
         return $this->back();
     }
 
-    private function quarantine(string $path, string $actor): void
+    private function quarantine(string $path, string $actor, string $scope): void
     {
-        $entry = $this->files->quarantine($path, $actor);
+        $entry = $this->files->quarantine($path, $actor, $scope);
 
         $this->events->recordEvent(
             EventType::RemediationApplied,
@@ -148,12 +162,12 @@ final class FileActionController
             ['actor' => $actor, 'path' => $path, 'stored' => $entry['stored'], 'action' => 'quarantine'],
         );
 
-        Message::addConfirmation(\sprintf('Moved "%s" into the quarantine area (%s/). It is no longer reachable over HTTP, and can be restored from there.', $path, FileRemediationService::QUARANTINE_DIR));
+        Message::addConfirmation($this->text->t('controller.fileQuarantined', [$path, FileRemediationService::QUARANTINE_DIR]));
     }
 
-    private function delete(string $path, string $actor): void
+    private function delete(string $path, string $actor, string $scope): void
     {
-        $this->files->delete($path, $actor);
+        $this->files->delete($path, $actor, $scope);
 
         $this->events->recordEvent(
             EventType::RemediationApplied,
@@ -164,7 +178,7 @@ final class FileActionController
             ['actor' => $actor, 'path' => $path, 'action' => 'delete'],
         );
 
-        Message::addConfirmation(\sprintf('Deleted "%s". This cannot be undone.', $path));
+        Message::addConfirmation($this->text->t('controller.fileDeleted', [$path]));
     }
 
     private function mayRemediateFiles(): bool

@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Vtinnovations\ContaoSecuritySuite\Edition;
 
+use Vtinnovations\ContaoSecuritySuite\Persistence\EditionNotes;
 use Vtinnovations\ContaoSecuritySuite\Persistence\EditionRecordStore;
+use Vtinnovations\ContaoSecuritySuite\Persistence\EditionTombstone;
 use Vtinnovations\ContaoSecuritySuite\Security\CanonicalForm;
 use Vtinnovations\ContaoSecuritySuite\Security\ReleaseAnchors;
 use Vtinnovations\ContaoSecuritySuite\Site\HostInventory;
@@ -27,8 +29,14 @@ use Vtinnovations\ContaoSecuritySuite\Site\HostInventory;
  * matches the contents. Editing the file — extending the expiry, adding a host, upgrading the
  * package — invalidates the signature, and recomputing a checksum does not help.
  *
+ * Authenticity and entitlement are two separate questions. A signed record answers "did the vendor
+ * issue this state?"; the host, term, lease and tombstone policy answer "what may this installation
+ * do now?". A cryptographically authentic `revoked` or `expired` state is an authoritative negative
+ * entitlement — {@see evaluateAuthoritative()} returns it as such, and it is never confused with a
+ * forged or malformed record.
+ *
  * Order matters: cheap structural checks first, signature before any field is trusted, and the
- * host policy only over fields the signature already covers.
+ * host / term / lease policy only over fields the signature already covers.
  */
 final class EditionResolver
 {
@@ -39,6 +47,8 @@ final class EditionResolver
         private readonly CanonicalForm $canonicalForm,
         private readonly ReleaseAnchors $anchors,
         private readonly HostInventory $hosts,
+        private readonly EditionNotes $notes,
+        private readonly EditionTombstone $tombstone,
     ) {
     }
 
@@ -82,14 +92,46 @@ final class EditionResolver
     }
 
     /**
-     * Judges bytes that are not (yet) stored, so a delivered record is never allowed to replace a
-     * working one until it has been proven to hold up here as well.
+     * The highest authoritative version this installation has ever accepted, whether it was a grant
+     * or a revocation. This is the real rollback floor: restoring an older signed file — even a
+     * genuinely valid one — must not move it backwards.
+     */
+    public function highestAcceptedVersion(): int
+    {
+        return max($this->authenticatedVersion(), $this->tombstone->version());
+    }
+
+    /**
+     * Judges bytes that are not (yet) stored, folding an authentic negative state to a plain
+     * withholding. Callers that must act on a negative state use {@see evaluateAuthoritative()}.
      *
      * `$requestDomain`, when given, is the host that was named in the exchange: the signed
      * `license_domain` must equal it exactly, which is what stops a package issued for one
      * installation being applied to another within its delivery window.
      */
     public function evaluate(string $raw, ?string $requestDomain = null): EditionState
+    {
+        $state = $this->evaluateAuthoritative($raw, $requestDomain);
+
+        if ($state->valid || !$state->authentic) {
+            return $state;
+        }
+
+        return EditionState::withheld($state->reason, $state->version);
+    }
+
+    /**
+     * The full authoritative judgement of a signed record: a positive grant, an authentic negative
+     * state (`revoked` / `expired` with no signed Free fallback), or a withholding for a record that
+     * is forged, malformed, for another product, or not addressed to this host.
+     *
+     * `$requestDomain`, when given, is the host the delivery was addressed to. For a positive state
+     * the signed `license_domain` must equal it and must be inside `license_domains`. For a negative
+     * state the signed `license_domain` must still equal it — it identifies the installation
+     * receiving the update — but is deliberately allowed to be absent from `license_domains`, which
+     * is exactly the domain-transfer / revocation condition.
+     */
+    public function evaluateAuthoritative(string $raw, ?string $requestDomain = null): EditionState
     {
         if ($this->anchors->isEmpty()) {
             return EditionState::withheld(EditionState::NO_ANCHORS);
@@ -113,7 +155,7 @@ final class EditionResolver
 
         $version = (int) ($payload['license_version'] ?? 0);
 
-        if ('valid' !== (string) ($payload['validation_status'] ?? '') || $version < 1) {
+        if ($version < 1) {
             return EditionState::withheld(EditionState::MALFORMED, $version);
         }
 
@@ -121,6 +163,22 @@ final class EditionResolver
             return EditionState::withheld(EditionState::MALFORMED, $version);
         }
 
+        return match ((string) ($payload['validation_status'] ?? '')) {
+            'valid'   => $this->resolvePositive($payload, $version, $requestDomain),
+            'expired' => $this->resolveExpired($payload, $version, $requestDomain),
+            'revoked' => $this->resolveRevoked($payload, $version, $requestDomain),
+            default   => EditionState::withheld(EditionState::MALFORMED, $version),
+        };
+    }
+
+    /**
+     * The positive path: a `valid` record, bound by exact host match to a domain configured here.
+     * An expired term still resolves here when the signed Free fallback applies.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function resolvePositive(array $payload, int $version, ?string $requestDomain): EditionState
+    {
         // Issued before the exact-host set existed. Authentic, so it is kept as rollback material,
         // but nothing is invented locally to fill the gap: a refresh must supply it.
         if (!\array_key_exists('license_domains', $payload) || !\array_key_exists('license_max_domains', $payload)) {
@@ -210,6 +268,66 @@ final class EditionResolver
     }
 
     /**
+     * A vendor-signed `expired` state. If the record is a Pro package that signed `free_available`
+     * and still names this host, the documented Free feature set stays unlocked (the same rule as a
+     * `valid` record whose term has lapsed). Otherwise it is an authentic negative state.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function resolveExpired(array $payload, int $version, ?string $requestDomain): EditionState
+    {
+        if ($this->qualifiesForExpiredFallback($payload)
+            && \array_key_exists('license_domains', $payload)
+            && \array_key_exists('license_max_domains', $payload)
+        ) {
+            $positive = $this->resolvePositive(['validation_status' => 'valid'] + $payload, $version, $requestDomain);
+
+            if ($positive->valid) {
+                return $positive;
+            }
+        }
+
+        $target = $this->hosts->normalize((string) ($payload['license_domain'] ?? '')) ?? '';
+
+        if (null !== $requestDomain && '' !== $target && !hash_equals($requestDomain, $target)) {
+            return EditionState::withheld(EditionState::DOMAIN_MISMATCH, $version);
+        }
+
+        return EditionState::negative(EditionState::EXPIRED, $version, $target);
+    }
+
+    /**
+     * A vendor-signed `revoked` state: the authoritative withdrawal of this installation's paid
+     * entitlement, most often one half of a domain transfer.
+     *
+     * The negative-state domain rule: `license_domain` identifies the installation receiving the
+     * revocation and must still equal this host exactly, but it is NOT required to appear in
+     * `license_domains` — the point of the revocation is that this host was removed from the
+     * authorised set. `license_domains`, when present, is the new authorised set and must still be
+     * a canonical list; only membership of the target is waived.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function resolveRevoked(array $payload, int $version, ?string $requestDomain): EditionState
+    {
+        $target = $this->hosts->normalize((string) ($payload['license_domain'] ?? ''));
+
+        if (null === $target || $target !== (string) ($payload['license_domain'] ?? '')) {
+            return EditionState::withheld(EditionState::MALFORMED, $version);
+        }
+
+        if (null !== $requestDomain && !hash_equals($requestDomain, $target)) {
+            return EditionState::withheld(EditionState::DOMAIN_MISMATCH, $version);
+        }
+
+        if (\array_key_exists('license_domains', $payload) && null === $this->signedHostSet($payload)) {
+            return EditionState::withheld(EditionState::MALFORMED, $version);
+        }
+
+        return EditionState::negative(EditionState::REVOKED, $version, $target);
+    }
+
+    /**
      * Whether an expired record qualifies for the signed Free fallback: only a Pro package, and only
      * when this exact record's signature covers `free_available = true`. A Free/Trial package that
      * itself expires has no further tier beneath it to fall back to.
@@ -228,11 +346,104 @@ final class EditionResolver
             return EditionState::withheld(EditionState::NO_ANCHORS);
         }
 
-        $raw = $this->store->readRecord();
-
-        return null === $raw
+        $raw  = $this->store->readRecord();
+        $base = null === $raw
             ? EditionState::withheld(EditionState::MISSING)
-            : $this->evaluate($raw);
+            : $this->evaluateAuthoritative($raw);
+
+        $base = $this->applyTombstone($base);
+
+        if ($base->valid && $base->isPaid() && null !== $raw) {
+            $base = $this->applyLease($base, $raw);
+        }
+
+        return $base;
+    }
+
+    /**
+     * Folds the durable tombstone into the judged state.
+     *
+     * The tombstone is the highest authoritative version this installation has ever accepted, with
+     * the status it carried. A newer authentic state always supersedes it; anything at or below its
+     * version fails closed to the recorded negative state. Restoring an older, historically valid
+     * `record.json` from a backup therefore cannot bring Pro back after a revocation.
+     */
+    private function applyTombstone(EditionState $base): EditionState
+    {
+        $tomb = $this->tombstone->current();
+
+        if (null === $tomb) {
+            return $base;
+        }
+
+        // A strictly newer authentic authoritative state wins over the floor.
+        if (($base->valid || $base->authentic) && $base->version > $tomb['version']) {
+            return $base;
+        }
+
+        if (!\in_array($tomb['status'], [EditionState::REVOKED, EditionState::EXPIRED], true)) {
+            // Non-negative floor: nothing to withhold. An equal-or-lower valid state simply carries
+            // on — the delivery path already refuses older versions on the wire.
+            return $base;
+        }
+
+        // Fail closed to the recorded negative state. Re-verify the stored negative bytes when
+        // present, so a hand-edited tombstone file cannot quietly promote itself; if they no longer
+        // verify we still fail closed, because a present tombstone means a revocation happened here.
+        $version = $tomb['version'];
+
+        if (null !== $tomb['record']) {
+            $check = $this->evaluateAuthoritative($tomb['record'], '' !== $tomb['domain'] ? $tomb['domain'] : null);
+
+            if ($check->authentic && !$check->valid && $check->version >= $version) {
+                $version = $check->version;
+            }
+        }
+
+        return EditionState::negative($tomb['status'], $version, $tomb['domain']);
+    }
+
+    /**
+     * Enforces the signed online-refresh lease.
+     *
+     * Push delivery of a revocation cannot be guaranteed — an installation may be offline or refuse
+     * inbound requests — so a protected paid entitlement carries a signed deadline after which it
+     * must be re-verified against the vendor. Before the deadline the local state operates normally.
+     * Past `license_grace_until` with no verification since `license_refresh_required_at`, paid
+     * capability fails closed until a newer valid signed state is obtained.
+     *
+     * A record that carries neither field has no lease policy: an unreachable vendor never takes it
+     * dark. Revocation of such a record still travels by push and by the tombstone floor.
+     */
+    private function applyLease(EditionState $base, string $raw): EditionState
+    {
+        $payload = $this->authenticate($raw);
+
+        if (null === $payload) {
+            return $base;
+        }
+
+        $refreshAt  = \is_int($payload['license_refresh_required_at'] ?? null) ? $payload['license_refresh_required_at'] : null;
+        $graceUntil = \is_int($payload['license_grace_until'] ?? null) ? $payload['license_grace_until'] : null;
+
+        if (null === $refreshAt && null === $graceUntil) {
+            return $base;
+        }
+
+        $deadline = $graceUntil ?? $refreshAt;
+
+        if (time() <= $deadline) {
+            return $base;
+        }
+
+        // Past the grace cutoff. A verification at or after the refresh point keeps it alive.
+        $since = $refreshAt ?? $graceUntil;
+
+        if ($this->notes->verifiedAt() >= $since) {
+            return $base;
+        }
+
+        return EditionState::negative(EditionState::LEASE_EXPIRED, $base->version, $base->matchedDomain);
     }
 
     /**

@@ -95,7 +95,7 @@
 								<td class="secsuite-mono">{{ f.path }}{% if f.httpAccessible is same as(true) %} <span class="secsuite-badge" data-token="critical">{{ c.httpReachable ?? 'HTTP-reachable' }}</span>{% endif %}</td>
 								<td>{{ f.detail }}</td>
 								<td class="secsuite-fileactions">
-									{% if f.kind == 'sensitive_exposure' and fa[f.path] is defined and fa[f.path] %}
+									{% if f.kind in ['sensitive_exposure', 'suspicious_file', 'mime_mismatch'] and fa[f.path] is defined and fa[f.path] %}
 										<form method="post" action="{{ path('contao_security_suite_file_action', {action: 'quarantine'}) }}" data-secsuite-bulk-form>
 											<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
 											<input type="hidden" name="path" value="{{ f.path }}">
@@ -121,7 +121,7 @@
 												{{ i.icon('severity-warning') }} {{ labels.remediation.label.deleteFile ?? 'Delete file' }}
 											</button>
 										</form>
-									{% elseif f.kind == 'sensitive_exposure' %}
+									{% elseif f.kind in ['sensitive_exposure', 'suspicious_file', 'mime_mismatch', 'permission'] %}
 										<a class="secsuite-btn secsuite-btn--sm" href="{{ path('contao_backend', {do: 'security_suite_issues', category: 'file_security', status: 'open'}) }}">
 											{{ i.icon('arrow-right') }} {{ c.actionGuided ?? 'Review' }}
 										</a>
@@ -165,7 +165,7 @@
 				<div class="secsuite-card__head"><h3 class="secsuite-card__title">{{ c.changesTitle ?? 'Changes vs. baseline' }}</h3></div>
 				<div class="secsuite-table__scroll">
 					<table class="secsuite-table">
-						<thead><tr><th>{{ c.colChange ?? 'Change' }}</th><th>{{ c.colPath ?? 'Path' }}</th><th>{{ c.colClass ?? 'Class' }}</th><th>{{ c.colMtime ?? 'Filesystem modification time' }}</th></tr></thead>
+						<thead><tr><th>{{ c.colChange ?? 'Change' }}</th><th>{{ c.colPath ?? 'Path' }}</th><th>{{ c.colClass ?? 'Class' }}</th><th>{{ c.colMtime ?? 'Filesystem modification time' }}</th><th>{{ c.colAction ?? 'Action' }}</th></tr></thead>
 						<tbody>
 						{% for ch in scan.changes %}
 							<tr>
@@ -173,6 +173,23 @@
 								<td class="secsuite-mono">{{ ch.path }}</td>
 								<td class="secsuite-muted">{{ ch.classification }}</td>
 								<td class="secsuite-muted">{{ ch.modifiedAt ? ch.modifiedAt|date('d.m.Y H:i') : '—' }}</td>
+								<td class="secsuite-fileactions">
+									{% if ch.type == 'added' and fileActions[ch.path] is defined and fileActions[ch.path] %}
+										<form method="post" action="{{ path('contao_security_suite_file_action', {action: 'quarantine'}) }}" data-secsuite-bulk-form>
+											<input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
+											<input type="hidden" name="path" value="{{ ch.path }}">
+											<button type="submit" class="secsuite-btn secsuite-btn--sm"
+												data-secsuite-confirm="{{ (c.secureConfirm ?? 'Move %s out of the web root and into the Security Suite quarantine area? It can be restored from there.')|format(ch.path) }}"
+												data-secsuite-confirm-title="{{ c.secureTitle ?? 'Move file out of the web root' }}"
+												data-secsuite-confirm-label="{{ labels.remediation.label.secureFile ?? 'Secure file' }}"
+												data-secsuite-confirm-tone="warning">
+												{{ i.icon('discipline-protect') }} {{ labels.remediation.label.secureFile ?? 'Secure file' }}
+											</button>
+										</form>
+									{% else %}
+										<span class="secsuite-muted">—</span>
+									{% endif %}
+								</td>
 							</tr>
 						{% endfor %}
 						</tbody>

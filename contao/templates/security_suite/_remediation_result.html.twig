@@ -26,9 +26,12 @@
 		{{ i.icon(clean ? 'severity-success' : 'severity-warning') }}
 	</span>
 	<div class="secsuite-remediation-result__body">
-		<b>{{ result.fixed > 0 and result.failed == 0 and result.manual == 0 and result.review|default(0) == 0 ? rl.headingAllFixed : rl.heading }}</b>
+		<b>{{ result.fixed > 0 and result.failed == 0 and result.manual == 0 and result.review|default(0) == 0 and result.pending|default(0) == 0 ? rl.headingAllFixed : rl.heading }}</b>
 		<ul class="secsuite-remediation-result__counts">
 			<li data-token="positive">{{ i.icon('severity-success') }} {{ rl.fixed|format(result.fixed) }}</li>
+			{% if result.pending|default(0) > 0 %}
+				<li data-token="info">{{ i.icon('action-scan') }} {{ rl.pending|format(result.pending) }}</li>
+			{% endif %}
 			{% if result.failed > 0 %}
 				<li data-token="warning">{{ i.icon('severity-warning') }} {{ rl.failed|format(result.failed) }}</li>
 			{% endif %}

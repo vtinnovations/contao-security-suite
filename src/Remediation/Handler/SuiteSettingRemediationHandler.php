@@ -18,20 +18,28 @@ use Vtinnovations\ContaoSecuritySuite\Enum\RemediationClass;
 use Vtinnovations\ContaoSecuritySuite\Persistence\FindingRecord;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationApplication;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationEligibility;
-use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationHandler;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationPreview;
+use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
 use Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings;
 use Vtinnovations\ContaoSecuritySuite\Settings\SettingSchema;
 
 /**
- * AUTO_SAFE: raise the Security Suite's own security-event retention window to
- * the recommended minimum. This changes one Suite-owned numeric setting, has no
- * compatibility impact whatsoever and is fully reversible.
+ * AUTO_SAFE: restore the Security Suite's own recommended baseline — a retention window of at
+ * least {@see SuiteHardeningCheck::MIN_RETENTION_DAYS} days and the monitoring / audit features
+ * switched on. Every one of these is a Suite-owned setting written through the central typed
+ * {@see SecuritySuiteSettings} service (validated, change-logged, one security event); none
+ * changes how the website behaves, and each previous value is the rollback snapshot.
+ *
+ * It never touches Active Protection, the trusted-source list or any block, and it never turns
+ * a check *off* to make a finding disappear.
  */
-final class SuiteSettingRemediationHandler implements RemediationHandler
+final class SuiteSettingRemediationHandler extends AbstractRemediationHandler
 {
-    public function __construct(private readonly SecuritySuiteSettings $settings)
-    {
+    public function __construct(
+        private readonly SecuritySuiteSettings $settings,
+        ?RemediationText $text = null,
+    ) {
+        $this->useText($text);
     }
 
     public function key(): string
@@ -56,66 +64,92 @@ final class SuiteSettingRemediationHandler implements RemediationHandler
 
     public function preview(FindingRecord $finding): RemediationPreview
     {
-        $current = $this->current();
+        $deviations = $this->deviations();
+        $changes = array_map(fn (string $key, int|bool $recommended): string => $this->describe($key, $recommended), array_keys($deviations), array_values($deviations));
 
         return new RemediationPreview(
             class: RemediationClass::AutoSafe,
-            currentState: \sprintf('Security events are retained for %d days.', $current),
-            proposedState: \sprintf('Security events will be retained for %d days.', SuiteHardeningCheck::MIN_RETENTION_DAYS),
-            whyItHelps: 'A longer retention window keeps the evidence trail available long enough to investigate an incident that is discovered weeks after it started.',
-            compatibilityImpact: 'None. This only affects how long the Security Suite keeps its own event log; no site behaviour changes.',
+            currentState: $this->t('settings.current', [\count($deviations)]),
+            proposedState: $this->t('settings.proposed'),
+            whyItHelps: $this->t('settings.why'),
+            compatibilityImpact: $this->t('settings.compat'),
             rollbackAvailable: true,
-            changes: [\sprintf('event_retention_days: %d → %d', $current, SuiteHardeningCheck::MIN_RETENTION_DAYS)],
+            changes: $changes,
+            verification: $this->t('settings.verify'),
         );
     }
 
     public function canRun(FindingRecord $finding): RemediationEligibility
     {
-        if ($this->current() >= SuiteHardeningCheck::MIN_RETENTION_DAYS) {
-            return RemediationEligibility::no('The retention window already meets the recommended minimum.');
-        }
-
-        return RemediationEligibility::yes();
+        return [] === $this->deviations()
+            ? RemediationEligibility::no($this->t('settings.nothing'))
+            : RemediationEligibility::yes();
     }
 
     public function apply(FindingRecord $finding, string $actor): RemediationApplication
     {
-        $current = $this->current();
+        $deviations = $this->deviations();
 
-        if ($current >= SuiteHardeningCheck::MIN_RETENTION_DAYS) {
-            return RemediationApplication::noop('Retention already meets the recommended minimum.');
+        if ([] === $deviations) {
+            return RemediationApplication::noop($this->t('settings.nothing'));
         }
 
-        $result = $this->settings->update(
-            [SettingSchema::EVENT_RETENTION_DAYS => (string) SuiteHardeningCheck::MIN_RETENTION_DAYS],
-            $actor,
-        );
+        $snapshot = [];
+        $submit = [];
+
+        foreach ($deviations as $key => $recommended) {
+            $snapshot[$key] = $this->settings->get($key);
+            $submit[$key] = \is_bool($recommended) ? ($recommended ? '1' : '0') : (string) $recommended;
+        }
+
+        $result = $this->settings->update($submit, $actor);
 
         if ([] !== $result->errors) {
-            throw new \RuntimeException('The retention setting was rejected: '.implode('; ', $result->errors));
+            throw new \RuntimeException('A setting was rejected: '.implode('; ', $result->errors));
         }
 
         return new RemediationApplication(
-            summary: \sprintf('Raised security-event retention from %d to %d days.', $current, SuiteHardeningCheck::MIN_RETENTION_DAYS),
-            changes: [\sprintf('event_retention_days: %d → %d', $current, SuiteHardeningCheck::MIN_RETENTION_DAYS)],
-            rollbackAvailable: true,
-            snapshot: ['event_retention_days' => $current],
+            $this->t('settings.summary', [\count($deviations)]),
+            array_map(fn (string $key, int|bool $recommended): string => $this->describe($key, $recommended), array_keys($deviations), array_values($deviations)),
+            true,
+            ['previous' => $snapshot],
         );
     }
 
     public function rollback(FindingRecord $finding, array $snapshot, string $actor): void
     {
-        $previous = (int) ($snapshot['event_retention_days'] ?? 0);
+        $previous = $snapshot['previous'] ?? null;
 
-        if ($previous <= 0) {
-            throw new \RuntimeException('No previous retention value was recorded.');
+        // Backwards compatible with the single-value snapshot of the first release.
+        if (!\is_array($previous) && isset($snapshot['event_retention_days'])) {
+            $previous = [SettingSchema::EVENT_RETENTION_DAYS => (int) $snapshot['event_retention_days']];
         }
 
-        $this->settings->update([SettingSchema::EVENT_RETENTION_DAYS => (string) $previous], $actor);
+        if (!\is_array($previous) || [] === $previous) {
+            throw new \RuntimeException('No previous settings were recorded.');
+        }
+
+        $submit = [];
+
+        foreach ($previous as $key => $value) {
+            $submit[(string) $key] = \is_bool($value) ? ($value ? '1' : '0') : (string) $value;
+        }
+
+        $this->settings->update($submit, $actor);
     }
 
-    private function current(): int
+    /**
+     * @return array<string, int|bool>
+     */
+    private function deviations(): array
     {
-        return (int) $this->settings->get(SettingSchema::EVENT_RETENTION_DAYS);
+        return (new SuiteHardeningCheck($this->settings))->deviations();
+    }
+
+    private function describe(string $key, int|bool $recommended): string
+    {
+        return SettingSchema::EVENT_RETENTION_DAYS === $key
+            ? $this->t('settings.changeRetention', [(int) $this->settings->get($key), $recommended])
+            : $this->t('settings.changeEnable', [$this->t('settings.label.'.$key)]);
     }
 }

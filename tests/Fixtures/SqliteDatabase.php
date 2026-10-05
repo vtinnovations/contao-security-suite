@@ -310,6 +310,135 @@ final class SqliteDatabase
             )
             SQL);
 
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_ip_block (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tstamp INTEGER NOT NULL DEFAULT 0,
+                ip TEXT NOT NULL DEFAULT '',
+                cidr TEXT NULL,
+                scope TEXT NOT NULL DEFAULT 'ip',
+                ruleKey TEXT NOT NULL DEFAULT 'manual',
+                reason TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'auto',
+                actor TEXT NULL,
+                username TEXT NULL,
+                attackModeAtCreation INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'active',
+                createdAt INTEGER NOT NULL DEFAULT 0,
+                expiresAt INTEGER NULL,
+                lastActivityAt INTEGER NOT NULL DEFAULT 0,
+                liftedAt INTEGER NULL,
+                liftedBy TEXT NULL,
+                liftReason TEXT NULL,
+                attemptCount INTEGER NOT NULL DEFAULT 0,
+                hitCount INTEGER NOT NULL DEFAULT 0,
+                priorAutoBlocks INTEGER NOT NULL DEFAULT 0
+            )
+            SQL);
+
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_source (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tstamp INTEGER NOT NULL DEFAULT 0,
+                ip TEXT NOT NULL DEFAULT '',
+                firstSeen INTEGER NOT NULL DEFAULT 0,
+                lastSeen INTEGER NOT NULL DEFAULT 0,
+                backendFailures INTEGER NOT NULL DEFAULT 0,
+                passwordSprays INTEGER NOT NULL DEFAULT 0,
+                pathProbes INTEGER NOT NULL DEFAULT 0,
+                blockedAttempts INTEGER NOT NULL DEFAULT 0,
+                frontendAbuseEvents INTEGER NOT NULL DEFAULT 0,
+                dangerousUploadAttempts INTEGER NOT NULL DEFAULT 0,
+                automaticBlocks INTEGER NOT NULL DEFAULT 0,
+                riskScore INTEGER NOT NULL DEFAULT 0,
+                lastReason TEXT NOT NULL DEFAULT '',
+                targetedUsernames TEXT NULL,
+                probeSignatures TEXT NULL
+            )
+            SQL);
+        $connection->executeStatement('CREATE UNIQUE INDEX ux_source_ip ON tl_secsuite_source (ip)');
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_request_window (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tstamp INTEGER NOT NULL DEFAULT 0,
+                ip TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL DEFAULT '',
+                windowStart INTEGER NOT NULL DEFAULT 0,
+                hits INTEGER NOT NULL DEFAULT 0,
+                lastSeen INTEGER NOT NULL DEFAULT 0
+            )
+            SQL);
+        $connection->executeStatement('CREATE UNIQUE INDEX ux_request_window ON tl_secsuite_request_window (ip, action, windowStart)');
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_notification (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tstamp INTEGER NOT NULL DEFAULT 0,
+                alertKey TEXT NOT NULL DEFAULT '',
+                lastSent INTEGER NOT NULL DEFAULT 0,
+                suppressed INTEGER NOT NULL DEFAULT 0,
+                lastSuppressed INTEGER NULL
+            )
+            SQL);
+        $connection->executeStatement('CREATE UNIQUE INDEX ux_notification_key ON tl_secsuite_notification (alertKey)');
+
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_session (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tstamp INTEGER NOT NULL DEFAULT 0,
+                userId INTEGER NOT NULL DEFAULT 0,
+                username TEXT NOT NULL DEFAULT '',
+                sessionHash TEXT NOT NULL DEFAULT '',
+                ip TEXT NOT NULL DEFAULT '',
+                loginAt INTEGER NOT NULL DEFAULT 0,
+                lastActivityAt INTEGER NOT NULL DEFAULT 0,
+                userAgentHash TEXT NOT NULL DEFAULT '',
+                challengeRequired INTEGER NOT NULL DEFAULT 0,
+                challengePassed INTEGER NOT NULL DEFAULT 0,
+                suspicious INTEGER NOT NULL DEFAULT 0,
+                riskScore INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 1,
+                terminatedAt INTEGER NULL,
+                terminatedBy TEXT NULL,
+                lastReason TEXT NULL
+            )
+            SQL);
+        $connection->executeStatement('CREATE UNIQUE INDEX ux_session_hash ON tl_secsuite_session (sessionHash)');
+        $connection->executeStatement('CREATE INDEX ix_session_user_activity ON tl_secsuite_session (userId, lastActivityAt)');
+
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_external_block (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, tstamp INTEGER NOT NULL DEFAULT 0,
+                ip VARCHAR(45) NOT NULL, provider VARCHAR(32) NOT NULL, operation VARCHAR(16) NOT NULL,
+                status VARCHAR(16) NOT NULL, externalId VARCHAR(128) NULL, expiresAt INTEGER NULL,
+                reason VARCHAR(255) NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, lastError VARCHAR(255) NULL,
+                nextAttemptAt INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0
+            )
+            SQL);
+        $connection->executeStatement('CREATE INDEX ix_external_provider_ip ON tl_secsuite_external_block (provider, ip)');
+        $connection->executeStatement('CREATE INDEX ix_external_status_attempt ON tl_secsuite_external_block (status, nextAttemptAt)');
+
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_intelligence (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, tstamp INTEGER NOT NULL DEFAULT 0,
+                ip VARCHAR(45) NOT NULL, provider VARCHAR(32) NOT NULL, status VARCHAR(16) NOT NULL,
+                abuseConfidence INTEGER NULL, asn INTEGER NULL, organisation VARCHAR(160) NULL,
+                country VARCHAR(8) NULL, tor INTEGER NULL, fetchedAt INTEGER NOT NULL DEFAULT 0,
+                expiresAt INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0, lastError VARCHAR(255) NULL
+            )
+            SQL);
+        $connection->executeStatement('CREATE UNIQUE INDEX ux_intelligence_ip_provider ON tl_secsuite_intelligence (ip, provider)');
+
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_lockdown (
+                id INTEGER PRIMARY KEY,
+                tstamp INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 0,
+                enabledAt INTEGER NOT NULL DEFAULT 0,
+                expiresAt INTEGER NULL,
+                actor TEXT NULL
+            )
+            SQL);
+
         return $connection;
     }
 

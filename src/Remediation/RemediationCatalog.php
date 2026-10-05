@@ -34,47 +34,63 @@ final class RemediationCatalog
      */
     private const MAP = [
         // ---- HTTP Headers ------------------------------------------------
-        'headers.security_headers' => [RemediationClass::AutoConfirm, null, null],
+        // security_headers: HeaderRemediationHandler (recommended preset). hsts: HstsRemediationHandler
+        // (moderate, never maximum). https_context: HttpsRootRemediationHandler (tl_page.useSSL, only with
+        // proof that https:// works). conflicts: another layer (Apache/nginx/Plesk/CDN) owns the duplicate
+        // value and the application cannot win against it — Assisted with the exact header, observed
+        // values, likely source and action.
+        'headers.security_headers' => [RemediationClass::AutoConfirm, 'module:security_suite_headers', 'headerMissing'],
         'headers.conflicts' => [RemediationClass::Assisted, 'module:security_suite_headers', 'headerConflict'],
-        'headers.hsts' => [RemediationClass::Assisted, 'module:security_suite_headers', 'hsts'],
-        'headers.https_context' => [RemediationClass::Manual, 'module:security_suite_headers', 'https'],
+        'headers.hsts' => [RemediationClass::AutoConfirm, 'module:security_suite_headers', 'hsts'],
+        'headers.https_context' => [RemediationClass::AutoConfirm, 'module:security_suite_headers', 'https'],
 
         // ---- CSP -------------------------------------------------------
-        // csp.configuration is backed by CspBaselineRemediationHandler (AUTO_CONFIRM): it enables
-        // an enforcing per-root CSP from the Security Suite's own architecture. The assist link
-        // stays for the ambiguous case (a root with an existing non-Suite policy) (#13).
+        // configuration: CspBaselineRemediationHandler. policy_quality: CspReportingRemediationHandler
+        // (re-applies the root's own compiled policy). inline_styles: CspInlineStyleRemediationHandler
+        // (legacy blanket style opt-in → scoped style-src-attr, only where the parser supports it).
         'csp.configuration' => [RemediationClass::AutoConfirm, 'module:security_suite_csp', 'cspConfigure'],
         'csp.policy_quality' => [RemediationClass::AutoConfirm, 'module:security_suite_csp', 'cspTighten'],
-        'csp.inline_styles' => [RemediationClass::Assisted, 'module:security_suite_csp', 'cspInline'],
+        'csp.inline_styles' => [RemediationClass::AutoConfirm, 'module:security_suite_csp', 'cspInline'],
 
         // ---- Users & Access ------------------------------------------
+        // Human decisions: nobody is enrolled in 2FA and no permission is removed on someone's behalf.
+        // The guidance deep-links to the exact user / group.
         'authentication.backend_2fa' => [RemediationClass::Assisted, 'module:user', 'twoFactor'],
         'users.admin_hygiene' => [RemediationClass::Assisted, 'module:user', 'adminHygiene'],
+        'ssl_tls.certificate_health' => [RemediationClass::Manual, 'module:headers', 'tlsCertificate'],
         'users.privileged_groups' => [RemediationClass::Assisted, 'module:user_group', 'privilegedGroups'],
+        // Contao's CSRF protection cannot be re-enabled from within the application when its token
+        // manager is missing from the container — that is a bundle / infrastructure problem.
         'authentication.request_token' => [RemediationClass::Manual, null, 'requestToken'],
 
         // ---- Files -------------------------------------------------
-        // files.sensitive_exposure is backed by SensitiveFileRemediationHandler (AUTO_CONFIRM):
-        // it moves each exposed file into the non-public quarantine area. Deletion stays a
-        // deliberate per-file action on the Files screen. The assist link and instruction stay
-        // for the files the handler will not touch (#4).
+        // sensitive_exposure / suspicious: quarantine (reversible). permissions: clear world-write on the
+        // named files only. integrity: never a "fix" — there is no trusted copy to restore and accepting the
+        // baseline would hide a possible compromise, so it stays Assisted (inspect / quarantine added files /
+        // accept the baseline as a separate administrator decision).
         'files.sensitive_exposure' => [RemediationClass::AutoConfirm, 'module:security_suite_files', 'fileExposure'],
-        'files.suspicious' => [RemediationClass::Manual, 'module:security_suite_files', 'fileSuspicious'],
-        'files.permissions' => [RemediationClass::Assisted, 'module:security_suite_files', 'filePermissions'],
-        'files.integrity' => [RemediationClass::Manual, 'module:security_suite_files', 'fileIntegrity'],
+        'files.suspicious' => [RemediationClass::AutoConfirm, 'module:security_suite_files', 'fileSuspicious'],
+        'files.permissions' => [RemediationClass::AutoConfirm, 'module:security_suite_files', 'filePermissions'],
+        'files.integrity' => [RemediationClass::Assisted, 'module:security_suite_files', 'fileIntegrity'],
 
         // ---- Extensions --------------------------------------------
-        'extensions.known_vulnerabilities' => [RemediationClass::Assisted, 'module:security_suite_extensions', 'vulnerablePackage'],
+        // known_vulnerabilities: constrained `composer update <pkg>` with dry-run guard + audit proof.
+        // composer_integrity: `composer install` from the lock. abandoned: replacing a package is a
+        // compatibility decision — Assisted with the replacement Composer names.
+        'extensions.known_vulnerabilities' => [RemediationClass::AutoConfirm, 'module:security_suite_extensions', 'vulnerablePackage'],
         'extensions.abandoned' => [RemediationClass::Assisted, 'module:security_suite_extensions', 'abandonedPackage'],
-        'extensions.composer_integrity' => [RemediationClass::Assisted, null, 'composerIntegrity'],
+        'extensions.composer_integrity' => [RemediationClass::AutoConfirm, 'module:security_suite_extensions', 'composerIntegrity'],
 
         // ---- System ----------------------------------------------
-        'server.app_debug' => [RemediationClass::Manual, null, 'appDebug'],
-        'server.php_version' => [RemediationClass::Manual, null, 'phpVersion'],
-        'system.php_runtime' => [RemediationClass::Manual, null, 'phpRuntime'],
-        'system.session_cookies' => [RemediationClass::Manual, null, 'sessionCookies'],
-        'system.trusted_proxies' => [RemediationClass::Manual, null, 'trustedProxies'],
-        'contao.version' => [RemediationClass::Manual, null, 'contaoVersion'],
+        // app_debug: APP_DEBUG=0 in .env.local. php_runtime / session_cookies: project-local .user.ini (+ the
+        // X-Powered-By suppression setting). trusted_proxies depends on the real network in front of the site —
+        // Assisted. php_version / contao.version need an upgrade by a person.
+        'server.app_debug' => [RemediationClass::AutoConfirm, 'module:security_suite_system', 'appDebug'],
+        'server.php_version' => [RemediationClass::Manual, 'module:security_suite_system', 'phpVersion'],
+        'system.php_runtime' => [RemediationClass::AutoConfirm, 'module:security_suite_system', 'phpRuntime'],
+        'system.session_cookies' => [RemediationClass::AutoConfirm, 'module:security_suite_system', 'sessionCookies'],
+        'system.trusted_proxies' => [RemediationClass::Assisted, 'module:security_suite_system', 'trustedProxies'],
+        'contao.version' => [RemediationClass::Manual, 'module:security_suite_system', 'contaoVersion'],
 
         // ---- Settings / Suite ------------------------------------
         'suite.hardening' => [RemediationClass::AutoSafe, 'module:security_suite_settings', null],
@@ -82,6 +98,26 @@ final class RemediationCatalog
         // ---- Monitoring / Login ---------------------------------
         'users.inventory' => [RemediationClass::None, null, null],
     ];
+
+    /**
+     * The row / detail action label for a finding the Suite cannot run itself — the most specific
+     * verb for what the administrator has to do ("Configure 2FA", "Review permissions", …).
+     */
+    private const ROW_LABELS = [
+        'authentication.backend_2fa' => 'configureTwoFactor',
+        'users.admin_hygiene' => 'reviewPermissions',
+        'users.privileged_groups' => 'reviewPermissions',
+        'files.integrity' => 'inspectChanges',
+        'extensions.abandoned' => 'resolvePackage',
+        'headers.conflicts' => 'viewInstructions',
+        'system.trusted_proxies' => 'viewInstructions',
+    ];
+
+    /** The specific action label key for a non-automatic finding, or null for the generic one. */
+    public function rowLabelKey(string $checkKey): ?string
+    {
+        return self::ROW_LABELS[$checkKey] ?? (RemediationClass::Manual === $this->classFor($checkKey) ? 'viewInstructions' : null);
+    }
 
     public function classFor(string $checkKey): RemediationClass
     {
@@ -137,6 +173,7 @@ final class RemediationCatalog
             SecuritySuiteModule::Files->value => 'openFiles',
             SecuritySuiteModule::Extensions->value => 'openExtensions',
             SecuritySuiteModule::Settings->value => 'openSettings',
+            SecuritySuiteModule::System->value => 'openSystem',
             default => null,
         };
     }

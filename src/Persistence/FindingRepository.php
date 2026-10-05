@@ -42,6 +42,9 @@ final class FindingRepository
 {
     private const TABLE = 'tl_secsuite_finding';
 
+    /** How long a written-but-unobserved fix is shown as "remediation pending". */
+    private const PENDING_WINDOW_SECONDS = 86400;
+
     private ?bool $available = null;
 
     public function __construct(
@@ -123,11 +126,18 @@ final class FindingRepository
 
             $wasResolved = FindingStatus::Resolved === $status;
 
+            // A fix that is written but not yet observable stays "remediation pending" for a day
+            // (a .user.ini cache window, an env file read at boot). If the scans still see the
+            // condition after that, the fix did not take effect and the finding is simply open again.
+            $keepPending = FindingStatus::RemediationPending === $status
+                && null !== $row['statusChangedAt']
+                && ($now - (int) $row['statusChangedAt']) < self::PENDING_WINDOW_SECONDS;
+
             $this->connection->update(self::TABLE, [
                 'tstamp' => $now,
                 'category' => $input->category,
                 'severity' => $input->severity->value,
-                'status' => FindingStatus::Open->value,
+                'status' => $keepPending ? FindingStatus::RemediationPending->value : FindingStatus::Open->value,
                 'title' => mb_substr($input->title, 0, 255),
                 'summary' => $input->summary,
                 'evidence' => $evidence,
@@ -538,6 +548,44 @@ final class FindingRepository
             FindingHistoryAction::Remediated,
             $current->status->value,
             FindingStatus::Resolved->value,
+            $current->severity->value,
+            $actor,
+            $this->clip($summary),
+            null,
+        );
+
+        return $this->find($findingId);
+    }
+
+    /**
+     * The fix was written and read back correctly but its effect on the running process cannot be
+     * observed yet. The finding is NOT resolved: it moves to "remediation pending" and the next
+     * scan resolves it once the check sees the new state (or leaves it open if it does not).
+     */
+    public function markRemediationPending(int $findingId, string $actor, ?string $summary): ?FindingRecord
+    {
+        $current = $this->find($findingId);
+
+        if (null === $current || !$current->isOpen()) {
+            return $current;
+        }
+
+        $now = $this->clock->now()->getTimestamp();
+
+        $this->connection->update(self::TABLE, [
+            'tstamp' => $now,
+            'status' => FindingStatus::RemediationPending->value,
+            'statusActor' => mb_substr($actor, 0, 64),
+            'statusChangedAt' => $now,
+            'statusReason' => $this->clip($summary),
+        ], ['id' => $findingId]);
+
+        $this->history?->record(
+            $findingId,
+            $current->checkKey,
+            FindingHistoryAction::RemediationPending,
+            $current->status->value,
+            FindingStatus::RemediationPending->value,
             $current->severity->value,
             $actor,
             $this->clip($summary),

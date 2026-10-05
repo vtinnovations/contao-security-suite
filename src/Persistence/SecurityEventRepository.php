@@ -155,12 +155,81 @@ final class SecurityEventRepository
         });
     }
 
+    /**
+     * Record an Active Protection event, aggregated by (type, source IP) inside a
+     * rolling one-hour window so a flood of rejected requests cannot generate
+     * unbounded rows (#36). Repeated occurrences bump `occurrences` / `lastSeen`.
+     *
+     * @param array<string, scalar|null> $metadata never a credential
+     */
+    public function recordProtectionEvent(EventType $type, Severity $severity, ?string $ip, ?string $username, string $title, array $metadata = []): void
+    {
+        $now = $this->clock->now()->getTimestamp();
+        $windowStart = $now - self::AGGREGATION_WINDOW;
+        $json = [] === $metadata ? null : json_encode($metadata, JSON_UNESCAPED_SLASHES);
+
+        $this->write(function (Connection $c) use ($type, $severity, $ip, $username, $title, $json, $now, $windowStart): void {
+            $qb = $c->createQueryBuilder()
+                ->select('id')
+                ->from(self::TABLE)
+                ->where('eventType = :type')
+                ->andWhere('lastSeen >= :windowStart')
+                ->setParameter('type', $type->value)
+                ->setParameter('windowStart', $windowStart)
+                ->orderBy('lastSeen', 'DESC')
+                ->setMaxResults(1);
+
+            if (null === $ip) {
+                $qb->andWhere('ip IS NULL');
+            } else {
+                $qb->andWhere('ip = :ip')->setParameter('ip', $ip);
+            }
+
+            $existingId = $qb->executeQuery()->fetchOne();
+
+            if (false !== $existingId) {
+                $c->executeStatement(
+                    'UPDATE '.self::TABLE.' SET occurrences = occurrences + 1, lastSeen = :now, tstamp = :now WHERE id = :id',
+                    ['now' => $now, 'id' => (int) $existingId],
+                );
+
+                return;
+            }
+
+            $c->insert(self::TABLE, [
+                'tstamp' => $now,
+                'eventType' => $type->value,
+                'severity' => $severity->value,
+                'outcome' => 'info',
+                'source' => 'active_protection',
+                'firstSeen' => $now,
+                'lastSeen' => $now,
+                'occurrences' => 1,
+                'username' => $this->trim($username, 128),
+                'userId' => null,
+                'targetExists' => false,
+                'targetIsAdmin' => false,
+                'ip' => $ip,
+                'userAgent' => null,
+                'context' => null,
+                'title' => mb_substr($title, 0, 255),
+                'scanId' => null,
+                'metadata' => $json,
+            ]);
+        });
+    }
+
     public function countEventsSince(\DateTimeImmutable $since): int
     {
         return $this->readInt(
             'SELECT COALESCE(SUM(occurrences), 0) FROM '.self::TABLE.' WHERE lastSeen >= :since',
             ['since' => $since->getTimestamp()],
         );
+    }
+
+    public function countTypeSince(EventType $type, \DateTimeImmutable $since): int
+    {
+        return $this->readInt('SELECT COALESCE(SUM(occurrences), 0) FROM '.self::TABLE.' WHERE eventType = :type AND lastSeen >= :since', ['type' => $type->value, 'since' => $since->getTimestamp()]);
     }
 
     public function countFailedLoginsSince(\DateTimeImmutable $since): int
@@ -302,6 +371,23 @@ final class SecurityEventRepository
         }
 
         return $this->readInt($sql, $params);
+    }
+
+    /**
+     * Distinct usernames that failed backend logins from one source IP since a
+     * moment — the password-spraying signal.
+     */
+    public function distinctUsernamesFromIp(string $ip, \DateTimeImmutable $from): int
+    {
+        if (!$this->isAvailable()) {
+            return 0;
+        }
+
+        return $this->readInt(
+            'SELECT COUNT(DISTINCT LOWER(username)) FROM '.self::TABLE
+            .' WHERE eventType = :t AND outcome = :o AND ip = :ip AND username IS NOT NULL AND lastSeen >= :from',
+            ['t' => EventType::LoginFailed->value, 'o' => 'failure', 'ip' => $ip, 'from' => $from->getTimestamp()],
+        );
     }
 
     /**

@@ -48,7 +48,14 @@ final class RemediationCoordinator
         private readonly Connection $connection,
         private readonly ?LoggerInterface $logger = null,
         private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
+        private readonly ?GuidanceRegistry $guidance = null,
+        private readonly ?RemediationText $text = null,
     ) {
+    }
+
+    private function t(string $key, array $params = []): string
+    {
+        return ($this->text ?? new RemediationText())->t($key, $params);
     }
 
     /**
@@ -74,7 +81,7 @@ final class RemediationCoordinator
         }
 
         $handler = $this->registry->handlerFor($finding);
-        $class = $handler?->class() ?? $this->registry->catalog()->classFor($finding->checkKey);
+        $class = $this->registry->classFor($finding);
 
         [$preview, $eligible, $reason] = $this->resolvePreview($finding, $handler, $class);
         $rollback = null !== $this->history->lastRollbackable($findingId);
@@ -97,13 +104,34 @@ final class RemediationCoordinator
      */
     private function resolvePreview(FindingRecord $finding, ?RemediationHandler $handler, RemediationClass $class): array
     {
+        $catalog = $this->registry->catalog();
+        $guidance = $this->guidance?->forFinding($finding);
+
         if (null !== $handler && $class->isAutomatic()) {
             $eligibility = $handler->canRun($finding);
+            $preview = $handler->preview($finding);
 
-            return [$handler->preview($finding), $eligibility->eligible, $eligibility->reason];
+            if (!$eligibility->eligible && null !== $guidance) {
+                // The Suite cannot run it right now — still tell the administrator exactly what to do.
+                $preview = new RemediationPreview(
+                    class: $preview->class,
+                    currentState: $preview->currentState,
+                    proposedState: $preview->proposedState,
+                    whyItHelps: $preview->whyItHelps,
+                    compatibilityImpact: $preview->compatibilityImpact,
+                    rollbackAvailable: $preview->rollbackAvailable,
+                    changes: $preview->changes,
+                    assistUrl: $guidance->assistUrl ?? $this->assistUrl($catalog->assistModule($finding->checkKey)),
+                    assistLabelKey: $guidance->assistLabelKey ?? $catalog->assistLabelKey($finding->checkKey),
+                    instructions: $guidance->instructions,
+                    instructionKey: $catalog->instructionKey($finding->checkKey),
+                    verification: $preview->verification,
+                    links: $guidance->links,
+                );
+            }
+
+            return [$preview, $eligibility->eligible, $eligibility->reason];
         }
-
-        $catalog = $this->registry->catalog();
 
         return [
             new RemediationPreview(
@@ -113,9 +141,12 @@ final class RemediationCoordinator
                 whyItHelps: $finding->summary,
                 compatibilityImpact: '',
                 rollbackAvailable: false,
-                assistUrl: $this->assistUrl($catalog->assistModule($finding->checkKey)),
-                assistLabelKey: $catalog->assistLabelKey($finding->checkKey),
+                assistUrl: $guidance?->assistUrl ?? $this->assistUrl($catalog->assistModule($finding->checkKey)),
+                assistLabelKey: $guidance?->assistLabelKey ?? $catalog->assistLabelKey($finding->checkKey),
+                instructions: $guidance?->instructions ?? [],
                 instructionKey: $catalog->instructionKey($finding->checkKey),
+                manualReason: $guidance?->reason,
+                links: $guidance?->links ?? [],
             ),
             false,
             null,
@@ -158,7 +189,7 @@ final class RemediationCoordinator
 
         foreach ($open as $finding) {
             $handler = $this->registry->handlerFor($finding);
-            $class = $handler?->class() ?? $catalog->classFor($finding->checkKey);
+            $class = $this->registry->classFor($finding);
 
             $eligible = true;
             $reason = null;
@@ -174,15 +205,19 @@ final class RemediationCoordinator
                 }
             }
 
+            $guidance = $eligible && $class->isAutomatic() ? null : $this->guidance?->forFinding($finding);
+
             $item = new RemediationPlanItem(
                 finding: $finding,
                 class: $class,
                 eligible: $eligible,
                 ineligibleReason: $reason,
                 whatWillChange: $whatChanges,
-                assistUrl: $this->assistUrl($catalog->assistModule($finding->checkKey)),
-                assistLabelKey: $catalog->assistLabelKey($finding->checkKey),
+                assistUrl: $guidance?->assistUrl ?? $this->assistUrl($catalog->assistModule($finding->checkKey)),
+                assistLabelKey: $guidance?->assistLabelKey ?? $catalog->assistLabelKey($finding->checkKey),
                 instructionKey: $catalog->instructionKey($finding->checkKey),
+                instructions: $guidance?->instructions ?? [],
+                manualReason: $guidance?->reason,
             );
 
             match (true) {
@@ -215,14 +250,14 @@ final class RemediationCoordinator
             }
 
             $handler = $this->registry->handlerFor($finding);
-            $class = $handler?->class() ?? $catalog->classFor($finding->checkKey);
+            $class = $this->registry->classFor($finding);
 
             $fixable = null !== $handler && $class->isAutomatic() && $handler->canRun($finding)->eligible;
 
             $out[$finding->id] = [
                 'class' => $class->value,
                 'fixable' => $fixable,
-                'labelKey' => $handler?->labelKey(),
+                'labelKey' => $handler?->labelKey() ?? $catalog->rowLabelKey($finding->checkKey),
                 'assistUrl' => null !== ($m = $catalog->assistModule($finding->checkKey)) ? '/contao?do='.$m : null,
                 'assistLabelKey' => $catalog->assistLabelKey($finding->checkKey),
             ];
@@ -236,29 +271,29 @@ final class RemediationCoordinator
     public function remediateFinding(int $findingId, string $actor, bool $rescan = true, string $scope = 'single'): RemediationOutcome
     {
         if ($this->remediationLocked()) {
-            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, 'Automatic remediation requires Contao Security Suite Pro.');
+            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, $this->t('coordinator.proRequired'));
         }
 
         $finding = $this->findings->find($findingId);
 
         if (null === $finding) {
-            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, 'The finding does not exist.');
+            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, $this->t('coordinator.notFound'));
         }
 
         if (!$finding->isOpen()) {
-            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::ALREADY_RESOLVED, 'The finding is already resolved.');
+            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::ALREADY_RESOLVED, $this->t('coordinator.alreadyResolved'));
         }
 
         $handler = $this->registry->handlerFor($finding);
-        $class = $handler?->class() ?? $this->registry->catalog()->classFor($finding->checkKey);
+        $class = $this->registry->classFor($finding);
 
         if (null === $handler || !$class->isAutomatic()) {
-            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::SKIPPED_MANUAL, 'This finding requires manual or assisted action.');
+            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::SKIPPED_MANUAL, $this->t('coordinator.manualOnly'));
         }
 
         $eligibility = $handler->canRun($finding);
         if (!$eligibility->eligible) {
-            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::NOT_ELIGIBLE, $eligibility->reason ?? 'The finding cannot be fixed automatically right now.');
+            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::NOT_ELIGIBLE, $eligibility->reason ?? $this->t('coordinator.notEligible'));
         }
 
         $remId = $this->history->begin($findingId, $finding->checkKey, $handler->key(), $class, $scope, $actor);
@@ -272,19 +307,43 @@ final class RemediationCoordinator
                 'exception' => $e::class,
                 'message' => $e->getMessage(),
             ]);
-            $this->findings->recordRemediationFailure($findingId, $actor, 'The automatic fix could not be applied.');
-            $this->history->complete($remId, RemediationOutcome::FAILED, false, false, 'The automatic fix could not be applied.');
+            $this->findings->recordRemediationFailure($findingId, $actor, $this->t('coordinator.applyFailed'));
+            $this->history->complete($remId, RemediationOutcome::FAILED, false, false, $this->t('coordinator.applyFailed'));
             $this->emit(EventType::RemediationFailed, Severity::High, 'failure', $finding, $actor, $scope, ['stage' => 'apply']);
 
-            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::FAILED, 'The automatic fix could not be applied. It is safe to try again.', remediationId: $remId);
+            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::FAILED, $this->t('coordinator.applyFailedRetry'), remediationId: $remId);
         }
 
-        $verify = $this->verifier->verify($finding);
+        $verify = $this->verifyFix($handler, $finding);
 
-        if (!$verify['verified']) {
-            $this->findings->recordRemediationFailure($findingId, $actor, $verify['reason'] ?? 'verification failed');
+        if ($verify->isPending()) {
+            // Written and read back, but the running process cannot show the effect yet. The
+            // finding is NOT resolved — it waits ("remediation pending") for the next scan.
+            $this->connection->transactional(function () use ($findingId, $actor, $application, $remId, $verify): void {
+                $this->findings->markRemediationPending($findingId, $actor, $verify->reason ?? $application->summary);
+                $this->history->complete($remId, RemediationOutcome::APPLIED_PENDING, false, $application->rollbackAvailable, $application->summary, $application->snapshot);
+            });
+            $this->emit(EventType::RemediationApplied, Severity::Info, 'success', $finding, $actor, $scope, ['changes' => implode('; ', $application->changes), 'pending' => 'verification-pending']);
+
+            if ($rescan) {
+                $this->rescan($actor);
+            }
+
+            return new RemediationOutcome(
+                $findingId,
+                $finding->checkKey,
+                RemediationOutcome::APPLIED_PENDING,
+                $verify->reason ?? $this->t('coordinator.pending'),
+                changes: $application->changes,
+                remediationId: $remId,
+                rollbackAvailable: $application->rollbackAvailable,
+            );
+        }
+
+        if (!$verify->isVerified()) {
+            $this->findings->recordRemediationFailure($findingId, $actor, $verify->reason ?? 'verification failed');
             $this->history->complete($remId, RemediationOutcome::VERIFICATION_FAILED, false, $application->rollbackAvailable, $application->summary, $application->snapshot);
-            $this->emit(EventType::RemediationFailed, Severity::Medium, 'failure', $finding, $actor, $scope, ['stage' => 'verify', 'reason' => $verify['reason']]);
+            $this->emit(EventType::RemediationFailed, Severity::Medium, 'failure', $finding, $actor, $scope, ['stage' => 'verify', 'reason' => $verify->reason]);
 
             if ($rescan) {
                 $this->rescan($actor);
@@ -294,7 +353,7 @@ final class RemediationCoordinator
                 $findingId,
                 $finding->checkKey,
                 RemediationOutcome::VERIFICATION_FAILED,
-                'The configuration was changed but the condition is still present — the finding stays open.',
+                $this->t('coordinator.verifyFailed'),
                 changes: $application->changes,
                 remediationId: $remId,
                 rollbackAvailable: $application->rollbackAvailable,
@@ -382,20 +441,20 @@ final class RemediationCoordinator
     public function rollbackFinding(int $findingId, string $actor): RemediationOutcome
     {
         if ($this->remediationLocked()) {
-            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, 'Automatic remediation requires Contao Security Suite Pro.');
+            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, $this->t('coordinator.proRequired'));
         }
 
         $record = $this->history->lastRollbackable($findingId);
 
         if (null === $record) {
-            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, 'There is no rollback available for this finding.');
+            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, $this->t('coordinator.noRollback'));
         }
 
         $handler = $this->registry->handlerByKey($record['handlerKey']);
         $finding = $this->findings->find($findingId);
 
         if (null === $handler || null === $finding) {
-            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, 'The rollback handler is no longer available.');
+            return new RemediationOutcome($findingId, '', RemediationOutcome::NOT_ELIGIBLE, $this->t('coordinator.rollbackHandlerGone'));
         }
 
         try {
@@ -403,18 +462,40 @@ final class RemediationCoordinator
         } catch (\Throwable $e) {
             $this->logger?->error('Security Suite remediation rollback failed.', ['finding' => $findingId, 'message' => $e->getMessage()]);
 
-            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::FAILED, 'The previous configuration could not be restored.');
+            return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::FAILED, $this->t('coordinator.rollbackFailed'));
         }
 
-        $this->findings->reopenAfterRollback($findingId, $actor, 'The applied fix was rolled back.');
+        $this->findings->reopenAfterRollback($findingId, $actor, $this->t('coordinator.rolledBackReason'));
         $this->history->markRolledBack($record['id']);
         $this->emit(EventType::RemediationRolledBack, Severity::Warning, 'info', $finding, $actor, 'single', []);
         $this->rescan($actor);
 
-        return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::ROLLED_BACK, 'The previous configuration was restored and the finding was reopened.');
+        return new RemediationOutcome($findingId, $finding->checkKey, RemediationOutcome::ROLLED_BACK, $this->t('coordinator.rolledBack'));
     }
 
     // ---- internals ----------------------------------------------
+
+    /**
+     * Verification is mandatory and never inferred from a successful write: a handler that owns a
+     * file- or process-level fix proves it itself; every other handler is verified by re-running
+     * the single check behind the finding.
+     */
+    private function verifyFix(RemediationHandler $handler, FindingRecord $finding): RemediationVerification
+    {
+        if ($handler instanceof VerifiesRemediation) {
+            try {
+                return $handler->verify($finding);
+            } catch (\Throwable $e) {
+                $this->logger?->warning('Security Suite remediation verification threw.', ['handler' => $handler->key(), 'message' => $e->getMessage()]);
+
+                return RemediationVerification::failed('the verification could not run');
+            }
+        }
+
+        $result = $this->verifier->verify($finding);
+
+        return $result['verified'] ? RemediationVerification::verified() : RemediationVerification::failed($result['reason'] ?? 'verification failed');
+    }
 
     private function rescan(string $actor): void
     {

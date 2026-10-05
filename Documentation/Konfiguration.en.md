@@ -116,7 +116,7 @@ accepted.
 
 | Key | Type | Default | Effect |
 | --- | ---- | ------- | ------ |
-| `verbose_logging` | bool | off | More verbose logging in the `contao_security_suite` Monolog channel. |
+| `hide_php_version_header` ‡ | bool | off | Removes PHP's `X-Powered-By` version header from every response. Set by the System remediation (`expose_php` itself is a server-level directive and cannot be changed from a project file). |
 
 ## Report types
 

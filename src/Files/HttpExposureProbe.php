@@ -16,6 +16,7 @@ namespace Vtinnovations\ContaoSecuritySuite\Files;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Vtinnovations\ContaoSecuritySuite\Csp\SiteRootProvider;
+use Vtinnovations\ContaoSecuritySuite\Site\PublicHostPolicy;
 
 /**
  * Checks whether a small set of sensitive files that exist below the document
@@ -31,6 +32,7 @@ final class HttpExposureProbe
         private readonly SiteRootProvider $roots,
         private readonly ?HttpClientInterface $httpClient = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?PublicHostPolicy $hostPolicy = null,
     ) {
     }
 
@@ -78,9 +80,9 @@ final class HttpExposureProbe
     private function baseUrl(): ?string
     {
         foreach ($this->roots->roots() as $root) {
-            $dns = trim($root->dns);
+            $dns = ($this->hostPolicy ?? new PublicHostPolicy())->normalize($root->dns);
 
-            if ('' !== $dns && !$this->looksLocal($dns)) {
+            if (null !== $dns && !($this->hostPolicy ?? new PublicHostPolicy())->isLocal($dns)) {
                 return 'https://'.$dns;
             }
         }
@@ -88,16 +90,4 @@ final class HttpExposureProbe
         return null;
     }
 
-    private function looksLocal(string $host): bool
-    {
-        $host = strtolower($host);
-
-        foreach (['localhost', '.local', '.test', '.localhost', '.example', '.invalid'] as $needle) {
-            if ($host === $needle || str_ends_with($host, $needle)) {
-                return true;
-            }
-        }
-
-        return (bool) filter_var($host, FILTER_VALIDATE_IP) && !filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
-    }
 }

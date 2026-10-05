@@ -30,6 +30,7 @@ enum FindingHistoryAction: string
     case Remediated = 'remediated';
     case RemediationAttemptFailed = 'remediation_failed';
     case RemediationRolledBack = 'remediation_rolled_back';
+    case RemediationPending = 'remediation_pending';
 
     public function labelKey(): string
     {
@@ -44,6 +45,7 @@ enum FindingHistoryAction: string
             self::Remediated => 'remediated',
             self::RemediationAttemptFailed => 'remediationFailed',
             self::RemediationRolledBack => 'remediationRolledBack',
+            self::RemediationPending => 'remediationPending',
         };
     }
 
@@ -51,7 +53,7 @@ enum FindingHistoryAction: string
     {
         return match ($this) {
             self::Resolved, self::Remediated => 'positive',
-            self::Detected, self::Reopened => 'warning',
+            self::Detected, self::Reopened, self::RemediationPending => 'warning',
             self::RiskAcceptanceExpired, self::RemediationAttemptFailed => 'high',
             self::Ignored, self::RiskAccepted, self::ReopenedManually, self::RemediationRolledBack => 'neutral',
         };
