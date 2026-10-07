@@ -23,6 +23,7 @@ use Vtinnovations\ContaoSecuritySuite\Protection\NotificationRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\ExternalEnforcementRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\SourceReputationRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\ThreatIntelligenceRepository;
+use Vtinnovations\ContaoSecuritySuite\Protection\DistributedAttackRepository;
 use Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings;
 
 /**
@@ -51,13 +52,14 @@ final class RetentionService
         private readonly SourceReputationRepository $sourceReputation,
         private readonly ThreatIntelligenceRepository $intelligence,
         private readonly Clock $clock,
+        private readonly ?DistributedAttackRepository $distributed = null,
     ) {
     }
 
     /**
      * @param int|null $eventDaysOverride one-off override for the event window only (from the CLI --days flag)
      *
-     * @return array{events: int, scans: int, findings: int, findingHistory: int, ipBlocks: int, sessions: int, requestWindows: int, notifications: int, externalBlocks: int, sourceReputation: int, intelligence: int, windows: array<string, int>}
+     * @return array{events: int, scans: int, findings: int, findingHistory: int, ipBlocks: int, sessions: int, requestWindows: int, notifications: int, externalBlocks: int, sourceReputation: int, intelligence: int, distributedWindows: int, windows: array<string, int>}
      */
     public function purge(?int $eventDaysOverride = null, bool $dryRun = false): array
     {
@@ -70,7 +72,7 @@ final class RetentionService
         $windows = ['events' => $eventDays, 'scans' => $scanDays, 'findings' => $findingDays];
 
         if ($dryRun) {
-            return ['events' => 0, 'scans' => 0, 'findings' => 0, 'findingHistory' => 0, 'ipBlocks' => 0, 'sessions' => 0, 'requestWindows' => 0, 'notifications' => 0, 'externalBlocks' => 0, 'sourceReputation' => 0, 'intelligence' => 0, 'windows' => $windows];
+            return ['events' => 0, 'scans' => 0, 'findings' => 0, 'findingHistory' => 0, 'ipBlocks' => 0, 'sessions' => 0, 'requestWindows' => 0, 'notifications' => 0, 'externalBlocks' => 0, 'sourceReputation' => 0, 'intelligence' => 0, 'distributedWindows' => 0, 'windows' => $windows];
         }
 
         // Finished login-protection blocks share the event retention window; the sweep of
@@ -90,12 +92,14 @@ final class RetentionService
             'externalBlocks' => $this->externalBlocks->purgeOlderThan($now->modify('-'.$eventDays.' days')),
             'sourceReputation' => $this->sourceReputation->purgeOlderThan($now->modify('-'.$eventDays.' days')),
             'intelligence' => $this->intelligence->purgeOlderThan($now->modify('-'.$eventDays.' days')),
+            'distributedWindows' => $this->distributed?->purgeOlderThan($now->getTimestamp() - 7200) ?? 0,
             'windows' => $windows,
         ];
 
         $total = $result['events'] + $result['scans'] + $result['findings'] + $result['findingHistory'] + $result['ipBlocks']
             + $result['sessions'] + $result['requestWindows'] + $result['notifications']
             + $result['externalBlocks'] + $result['sourceReputation'] + $result['intelligence'];
+        $total += $result['distributedWindows'];
 
         if ($total > 0) {
             $this->events->recordEvent(

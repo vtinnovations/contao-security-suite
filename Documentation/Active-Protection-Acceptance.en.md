@@ -31,6 +31,9 @@ Passed in the harness:
 - a normal JPEG upload remains allowed;
 - a `.jpg.php` fixture is rejected with a safe 400 response before application storage;
 - the Free entitlement does not enforce Stage 2;
+- an explicit IPv4/IPv6/CIDR manual block rejects normal frontend requests with generic 403, including
+  when automatic detection is switched off; unrelated sources remain allowed;
+- overlapping exact and network manual blocks remain effective until every covering record is lifted;
 - event and source persistence remain aggregated rather than one row per request.
 
 ## Acceptance coverage unavailable without a Contao application
@@ -49,11 +52,13 @@ live Contao checks.
 
 ## Runtime defect fixed
 
-The request harness exposed that a Stage-2-created automatic block was not consulted by the Stage-2
-listener on later non-backend requests. It also exposed that the early trusted-source return could
-skip manual-block precedence. Stage 2 now delegates standing-block evaluation to the existing
-`ProtectionGate` before classifying the request: trusted sources bypass automatic blocks, while an
-explicit manual block still wins. A regression test covers the resulting 429 on the next request.
+The previous manual-block path only guarded the backend listener, and the Stage-2 listener returned
+before the standing-block lookup when automatic detection was disabled. A manually blocked source could
+therefore still reach an ordinary frontend controller. Stage 2 now delegates the standing-block lookup
+to the existing `ProtectionGate` before the automatic switch: an explicit manual block returns a generic
+403 for Contao/PHP requests, while automatic blocks retain their existing 429 Stage-2 behavior and
+trusted-source policy. The backend listener continues to reject backend login GET/POST before the
+authenticator.
 
 ## Safety observations
 
@@ -61,3 +66,28 @@ The harness uses harmless filenames and short byte fixtures only. It does not ex
 content, flood a server, send real reset requests, or send mail. The application-level limitation
 remains: a static file served by nginx/Apache before PHP is not interceptable by this bundle; the Files
 scanner remains responsible for reporting that exposure.
+
+## Live acceptance: manual source block (staging)
+
+Automated tests prove the listener and the diagnostic against simulated requests only. They do not
+prove what a real phone's request resolves to. Run this procedure on the real environment:
+
+1. From the phone, open Login Security → Active Protection (valid Pro licence required).
+2. Note **Security Suite enforcement source** in the *Client IP diagnostic* card. Also note
+   `REMOTE_ADDR`, whether the request passed a trusted proxy, and which forwarding headers are present.
+   If a *Client IP resolution is not reliable* warning is shown, fix the trusted-proxy configuration
+   first; blocking cannot protect individual visitors until then.
+3. Click **Block current source** and confirm the self-block dialog.
+4. Reload any frontend page. Expected: HTTP 403, body `Access denied.`
+5. Open `/contao`. Expected: HTTP 403, body `Access denied.`
+6. From another, unblocked device or network, open Active Protection. Expected: the block shows
+   *Attempts* > 0 and an updated *Last activity*.
+7. Unblock it (first click must work).
+8. Reload on the phone. Expected: frontend and backend are reachable again.
+
+If step 4/5 still return normal pages: compare the enforcement source with the address you blocked
+(an IPv4 block never matches the same phone on IPv6, and a changed carrier address never matches),
+check *Passed through a trusted proxy*, and check that the diagnostic does not say blocks are not
+enforced (no valid Pro licence). A cached anonymous frontend page served by an HTTP cache in front of
+Contao never reaches PHP; test with a URL that bypasses that cache (for example append a query string
+the cache keys on).

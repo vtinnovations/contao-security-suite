@@ -22,6 +22,7 @@ final readonly class ProtectionView
     /**
      * @param list<IpBlockRecord> $activeBlocks
      * @param list<IpBlockRecord> $recentAutoBlocks
+     * @param list<DistributedAttackCampaign> $distributedCampaigns
      */
     public function __construct(
         public bool $pro,
@@ -56,6 +57,9 @@ final readonly class ProtectionView
         public array $externalBlocks = [],
         /** @var list<ThreatIntelligenceRecord> */
         public array $intelligence = [],
+        public array $distributedCampaigns = [],
+        public ?ClientIpResolution $currentRequestSource = null,
+        public ?ClientIpDiagnostic $diagnostic = null,
     ) {
     }
 

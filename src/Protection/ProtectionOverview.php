@@ -40,8 +40,11 @@ final class ProtectionOverview
         private readonly SecuritySuiteSettings $settings,
         private readonly BackendLockdownService $lockdown,
         private readonly BackendSessionRepository $sessions,
+        private readonly ?DistributedAttackDetector $distributed = null,
         private readonly ?ExternalEnforcementService $external = null,
         private readonly ?ThreatIntelligenceService $intelligence = null,
+        private readonly ?ClientIpResolver $clientIp = null,
+        private readonly ?ClientIpDiagnostics $diagnostics = null,
     ) {
     }
 
@@ -54,7 +57,9 @@ final class ProtectionOverview
         $active = $this->blocks->activeBlocks(200);
         $enforced = array_values(array_filter($active, static fn (IpBlockRecord $b): bool => $b->isEnforced($now->getTimestamp())));
 
-        $currentIp = $this->currentIp();
+        $request = $this->requestStack->getCurrentRequest();
+        $currentSource = null === $request ? null : ($this->clientIp ?? new ClientIpResolver())->resolveDetails($request);
+        $currentIp = $currentSource?->ip;
         $lockdown = $this->lockdown->state();
         $reputations = $this->reputation->recent(12);
         $ips = array_values(array_unique(array_map(static fn (SourceReputation $source): string => $source->ip, $reputations)));
@@ -89,14 +94,10 @@ final class ProtectionOverview
             externalStatus: $pro ? ($this->external?->status() ?? []) : [],
             externalBlocks: $pro ? ($this->external?->forIps($ips) ?? []) : [],
             intelligence: $pro ? ($this->intelligence?->forIps($ips) ?? []) : [],
+            distributedCampaigns: $pro ? ($this->distributed?->activeCampaigns(20) ?? []) : [],
+            currentRequestSource: $currentSource,
+            diagnostic: null !== $request ? $this->diagnostics?->inspect($request) : null,
         );
-    }
-
-    private function currentIp(): ?string
-    {
-        $request = $this->requestStack->getCurrentRequest();
-
-        return null === $request ? null : ClientIpResolver::canonicalise($request->getClientIp());
     }
 
     private function safePro(): bool

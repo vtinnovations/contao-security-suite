@@ -67,6 +67,13 @@ final class SettingSchema
     public const PROTECTION_TRUSTED_SOURCES = 'protection_trusted_sources';
     public const PROTECTION_ATTACK_MODE = 'protection_attack_mode';
     public const PROTECTION_ATTACK_MODE_FACTOR = 'protection_attack_mode_factor';
+    public const PROTECTION_DISTRIBUTED_ENABLED = 'protection_distributed_enabled';
+    public const PROTECTION_DISTRIBUTED_WINDOW_SECONDS = 'protection_distributed_window_seconds';
+    public const PROTECTION_DISTRIBUTED_ACCOUNT_ATTEMPTS = 'protection_distributed_account_attempts';
+    public const PROTECTION_DISTRIBUTED_SOURCE_THRESHOLD = 'protection_distributed_source_threshold';
+    public const PROTECTION_DISTRIBUTED_SPRAY_TARGETS = 'protection_distributed_spray_targets';
+    public const PROTECTION_DISTRIBUTED_ROUTE_THRESHOLD = 'protection_distributed_route_threshold';
+    public const PROTECTION_DISTRIBUTED_SITE_THRESHOLD = 'protection_distributed_site_threshold';
 
     public const ABUSE_ENABLED = 'request_abuse_enabled';
     public const ABUSE_WINDOW_SECONDS = 'request_abuse_window_seconds';
@@ -195,6 +202,13 @@ final class SettingSchema
             new SettingDefinition(self::PROTECTION_TRUSTED_SOURCES, 'active_protection', SettingType::IpList, [], true),
             $b(self::PROTECTION_ATTACK_MODE, 'active_protection', false, true),
             $i(self::PROTECTION_ATTACK_MODE_FACTOR, 'active_protection', 4, 2, 10, true),
+            $b(self::PROTECTION_DISTRIBUTED_ENABLED, 'active_protection', true, true),
+            $i(self::PROTECTION_DISTRIBUTED_WINDOW_SECONDS, 'active_protection', 60, 10, 3600, true),
+            $i(self::PROTECTION_DISTRIBUTED_ACCOUNT_ATTEMPTS, 'active_protection', 20, 5, 100000, true),
+            $i(self::PROTECTION_DISTRIBUTED_SOURCE_THRESHOLD, 'active_protection', 8, 2, 100000, true),
+            $i(self::PROTECTION_DISTRIBUTED_SPRAY_TARGETS, 'active_protection', 12, 3, 100000, true),
+            $i(self::PROTECTION_DISTRIBUTED_ROUTE_THRESHOLD, 'active_protection', 20, 5, 100000, true),
+            $i(self::PROTECTION_DISTRIBUTED_SITE_THRESHOLD, 'active_protection', 100, 20, 1000000, true),
 
             // request abuse — selected frontend actions only; no global traffic limit
             $b(self::ABUSE_ENABLED, 'request_abuse', true, true),

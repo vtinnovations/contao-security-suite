@@ -29,6 +29,41 @@
 	</div>
 
 	<div class="secsuite-card__body">
+		{% set dg = pv.diagnostic %}
+		<div class="secsuite-callout" data-token="info" id="secsuite-client-ip-diagnostic">
+			{{ i.icon('globe') }}
+			<div>
+				<b>{{ pl.diagTitle ?? 'Client IP diagnostic (this request)' }}</b>
+				{% if dg %}
+					<div><b>{{ pl.diagLicence ?? 'Effective licence state' }}:</b> <span class="secsuite-badge" data-token="{{ dg.licenceState == 'pro' ? 'positive' : 'warning' }}">{{ (pl.licenceStates[dg.licenceState]) ?? dg.licenceState|upper }}</span></div>
+					<div><b>{{ pl.diagEnforcementState ?? 'Active Protection enforcement' }}:</b> <span class="secsuite-badge" data-token="{{ dg.enforcing ? 'positive' : 'high' }}">{{ dg.enforcing ? (pl.enabledUpper ?? 'ENABLED') : (pl.disabledUpper ?? 'DISABLED') }}</span></div>
+					{% if not dg.enforcing %}<div class="secsuite-muted">{{ pl.diagReason ?? 'Reason' }}: {{ pl.diagNotEnforcing ?? 'Valid Pro entitlement is not available.' }}{% if dg.enforcementReason %} <span class="secsuite-mono">({{ dg.enforcementReason }})</span>{% endif %}</div>{% endif %}
+					<div><b>{{ pl.diagEnforcement ?? 'Security Suite enforcement source' }}:</b> <span class="secsuite-mono">{{ dg.enforcementIp ?? (pl.notDetermined ?? 'Unavailable / Not determined') }}</span>{% if dg.family %} <span class="secsuite-badge" data-token="neutral">{{ dg.family|upper }}</span>{% endif %}</div>
+					<div class="secsuite-muted">{{ pl.diagEnforcementNote ?? 'This exact address is the one checked against blocks. A block only matches this address.' }}</div>
+					<dl class="secsuite-deflist">
+						<div><dt>{{ pl.diagRemoteAddr ?? 'REMOTE_ADDR (socket peer)' }}</dt><dd class="secsuite-mono">{{ dg.remoteAddr ?? '—' }}</dd></div>
+						<div><dt>{{ pl.diagClientIp ?? 'Symfony getClientIp()' }}</dt><dd class="secsuite-mono">{{ dg.clientIp ?? '—' }}</dd></div>
+						<div><dt>{{ pl.diagClientIps ?? 'Symfony getClientIps()' }}</dt><dd class="secsuite-mono">{{ dg.clientIps|join(', ') ?: '—' }}</dd></div>
+						<div><dt>{{ pl.diagViaProxy ?? 'Passed through a trusted proxy' }}</dt><dd>{{ dg.viaTrustedProxy ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }}</dd></div>
+						<div><dt>{{ pl.diagPeer ?? 'Immediate peer / proxy address' }}</dt><dd class="secsuite-mono">{{ dg.peer ?? '—' }}</dd></div>
+						<div><dt>{{ pl.diagHeaders ?? 'Forwarding headers present' }}</dt><dd class="secsuite-mono">X-Forwarded-For: {{ dg.hasForwardedFor ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }} · CF-Connecting-IP: {{ dg.hasCloudflare ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }} · Forwarded: {{ dg.hasForwarded ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }} · X-Real-IP: {{ dg.hasRealIp ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }}</dd></div>
+						<div><dt>{{ pl.diagMatchExact ?? 'Matches exact manual block' }}</dt><dd>{{ dg.matchesExactManual ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }}</dd></div>
+						<div><dt>{{ pl.diagMatchCidr ?? 'Matches manual CIDR block' }}</dt><dd>{{ dg.matchesManualNetwork ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }}</dd></div>
+						<div><dt>{{ pl.diagMatchAuto ?? 'Matches automatic block' }}</dt><dd>{{ dg.matchesAutomatic ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }}</dd></div>
+						<div><dt>{{ pl.diagTrusted ?? 'Trusted' }}</dt><dd>{{ dg.trusted ? (pl.yes ?? 'YES') : (pl.no ?? 'NO') }}</dd></div>
+						<div><dt>{{ pl.diagDecision ?? 'Final standing-block decision' }}</dt><dd><b>{{ dg.deny ? (pl.deny ?? 'DENY') : (pl.allow ?? 'ALLOW') }}</b>{% if dg.deny %} · {{ pl.diagBlockRef ?? 'Matching block' }} #{{ dg.blockId }} ({{ dg.blockSource }}){% endif %}</dd></div>
+					</dl>
+				{% else %}
+					<div class="secsuite-muted">{{ pl.notDetermined ?? 'Unavailable / Not determined' }}</div>
+				{% endif %}
+			</div>
+		</div>
+		{% if dg and dg.proxyUnreliable %}
+		<div class="secsuite-callout" data-token="high" role="alert">
+			{{ i.icon('severity-high') }}
+			<div><b>{{ pl.proxyWarnTitle ?? 'Client IP resolution is not reliable' }}</b> {{ pl.proxyWarnBody ?? 'Security Suite is currently seeing the reverse proxy/server address instead of the originating visitor address. IP blocking and attack correlation cannot reliably protect individual visitors until trusted proxy configuration is corrected.' }}</div>
+		</div>
+		{% endif %}
 		{% if not pv.pro %}
 			<div class="secsuite-callout" data-token="info">
 				{{ i.icon('lock') }}
@@ -36,6 +71,23 @@
 					{{ pl.freeBody ?? 'Login analysis continues on the Free edition, but the Security Suite does not reject or block a source. Activate a Pro licence to enforce backend-login protection.' }}</div>
 			</div>
 		{% else %}
+			<div class="secsuite-actions">
+				{% if dg and dg.enforcementIp %}
+				<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'block-current'}) }}" data-secsuite-bulk-form>
+					<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
+					<input type="hidden" name="duration" value="permanent">
+					<input type="hidden" name="confirm_self_block" value="1">
+					{% if dg.trusted %}<input type="hidden" name="confirm_trusted" value="1">{% endif %}
+					<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--danger"
+						data-secsuite-confirm="{{ (pl.blockCurrentConfirm ?? 'Block %s from the website frontend and the Contao backend? This is your current address: you will be locked out immediately, including from this screen, until the block is lifted from another network.')|format(dg.enforcementIp) }}"
+						data-secsuite-confirm-title="{{ pl.blockCurrent ?? 'Block current source' }}"
+						data-secsuite-confirm-label="{{ pl.blockCurrent ?? 'Block current source' }}"
+						data-secsuite-confirm-tone="critical">{{ pl.blockCurrent ?? 'Block current source' }}</button>
+				</form>
+				{% else %}
+				<span class="secsuite-actions__note" data-token="warning">{{ pl.blockCurrentUnavailable ?? 'The current source cannot be determined reliably, so it cannot be blocked from here.' }}</span>
+				{% endif %}
+			</div>
 			<div class="secsuite-callout" data-token="{{ pv.attackMode ? 'high' : (pv.enabled ? 'positive' : 'info') }}">
 				{{ i.icon(pv.attackMode ? 'severity-high' : (pv.enabled ? 'discipline-protect' : 'discipline-monitor')) }}
 				<div>
@@ -66,6 +118,14 @@
 				<div class="secsuite-kpi" data-token="{{ pv.dangerousUploadsLast24h > 0 ? 'critical' : 'positive' }}"><span class="secsuite-kpi__label">{{ pl.kpiUploads ?? 'Dangerous uploads blocked' }}</span><span class="secsuite-kpi__value">{{ pv.dangerousUploadsLast24h }}</span></div>
 				<div class="secsuite-kpi" data-token="neutral"><span class="secsuite-kpi__label">{{ pl.kpiRepeat ?? 'Repeat offenders' }}</span><span class="secsuite-kpi__value">{{ pv.repeatOffenders }}</span></div>
 			</div>
+
+			{# ---- Distributed attack correlation ---- #}
+			<section class="secsuite-card" aria-labelledby="secsuite-distributed-h">
+				<div class="secsuite-card__head"><h3 class="secsuite-card__title" id="secsuite-distributed-h">{{ pl.distributedTitle ?? 'Distributed attacks' }}</h3><span class="secsuite-badge" data-token="{{ pv.distributedCampaigns is not empty ? 'high' : 'positive' }}">{{ pv.distributedCampaigns is not empty ? (pl.distributedActive ?? 'Active campaign') : (pl.distributedNone ?? 'None active') }}</span></div>
+				<div class="secsuite-card__body"><p class="secsuite-muted">{{ pl.distributedHint ?? 'Hostile activity is correlated across target, route, network and site velocity in a short shared window. Account identifiers are not displayed.' }}</p>
+				{% if pv.distributedCampaigns is not empty %}<div class="secsuite-table__scroll"><table class="secsuite-table"><thead><tr><th>{{ pl.distributedType ?? 'Type' }}</th><th>{{ pl.distributedTarget ?? 'Target/category' }}</th><th>{{ pl.distributedAttempts ?? 'Attempts' }}</th><th>{{ pl.distributedSources ?? 'Distinct sources' }}</th><th>{{ pl.distributedNetworks ?? 'Networks' }}</th><th>{{ pl.distributedLast ?? 'Last activity' }}</th><th>{{ pl.distributedResponse ?? 'Response' }}</th></tr></thead><tbody>{% for campaign in pv.distributedCampaigns %}<tr><td>{{ pl.distributedTypes[campaign.type] ?? campaign.type }}</td><td class="secsuite-mono">{{ campaign.targetCategory }}</td><td>{{ campaign.attempts }}</td><td>{{ campaign.distinctSources }}</td><td>{{ campaign.distinctNetworks }}</td><td>{{ campaign.lastSeen|date('d.m.Y H:i:s') }}</td><td>{{ campaign.response }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+				</div>
+			</section>
 
 			{# ---- Attack Mode toggle ---- #}
 			<div class="secsuite-actions">
@@ -206,11 +266,12 @@
 								<span class="secsuite-badge" data-token="{{ b.isManual ? 'neutral' : 'warning' }}">
 									{{ b.isManual ? (pl.manual ?? 'Manual') : (pl.automatic ?? 'Automatic') }}
 								</span>
+								{% if not pv.pro %}<span class="secsuite-badge" data-token="high">{{ pl.storedNotEnforced ?? 'Stored — enforcement disabled' }}</span>{% endif %}
 								{% if (pl.rule[b.ruleKey]) is defined %}<span class="secsuite-muted">{{ pl.rule[b.ruleKey] }}</span>{% endif %}
 							</td>
 							<td class="secsuite-muted">{{ b.createdAt|date('d.m.Y H:i') }}</td>
 							<td class="secsuite-muted">{{ b.lastActivityAt ? b.lastActivityAt|date('d.m.Y H:i') : '—' }}</td>
-							<td>{{ b.attemptCount }}{% if b.hitCount > 0 %} <span class="secsuite-muted">(+{{ b.hitCount }})</span>{% endif %}</td>
+							<td>{{ b.totalAttempts }}</td>
 							<td>{% if b.isPermanent %}<b>{{ pl.permanent ?? 'permanent' }}</b>{% else %}{{ b.expiresAt|date('d.m.Y H:i') }}{% endif %}</td>
 							<td class="secsuite-fileactions">
 								<form method="post" action="{{ path('contao_security_suite_protection_action', {action: 'unblock'}) }}" data-secsuite-bulk-form>
@@ -259,8 +320,13 @@
 			<input type="hidden" name="REQUEST_TOKEN" value="{{ token }}">
 			<div class="secsuite-filters__row">
 				<label class="secsuite-field">
-					<span class="secsuite-field__label">{{ pl.targetLabel ?? 'IP address or CIDR range' }}</span>
-					<input class="secsuite-field__control secsuite-mono" type="text" name="target" placeholder="203.0.113.10  ·  203.0.113.0/24  ·  2001:db8::/48" maxlength="64" required>
+					<span class="secsuite-field__label">{{ pl.targetLabel ?? 'IP addresses or CIDR ranges' }}</span>
+					<textarea class="secsuite-field__control secsuite-mono" name="target" rows="5" placeholder="203.0.113.10
+203.0.113.*
+203.0.113.0/24
+2001:db8::10
+2001:db8::/48" required></textarea>
+					<span class="secsuite-muted">{{ pl.targetHint ?? 'Enter one IPv4 address, IPv6 address or CIDR range per line.' }}</span>
 				</label>
 				<label class="secsuite-field">
 					<span class="secsuite-field__label">{{ pl.durationLabel ?? 'Duration' }}</span>
@@ -273,24 +339,21 @@
 				</label>
 			</div>
 			<label class="secsuite-check">
-				<input type="checkbox" name="confirm_network" value="1">
-				<span><b>{{ pl.networkConfirmLabel ?? 'This is a network (CIDR) range' }}</b><span class="secsuite-muted">{{ pl.networkConfirmHint ?? 'A network block can affect many, possibly innocent, clients. Tick this to allow a CIDR value.' }}</span></span>
-			</label>
-			<label class="secsuite-check">
 				<input type="checkbox" name="confirm_trusted" value="1">
 				<span><b>{{ pl.trustedBlockLabel }}</b><span class="secsuite-muted">{{ pl.trustedBlockHint }}</span></span>
 			</label>
 			<div class="secsuite-actions">
 				<button type="submit" class="secsuite-btn secsuite-btn--sm secsuite-btn--primary"
-					data-secsuite-confirm="{{ pl.blockConfirm ?? 'Block the entered source from the Contao backend login for the selected duration?' }}"
+					data-secsuite-confirm="{{ pl.blockConfirm ?? 'Block the entered sources from the website frontend and Contao backend for the selected duration?' }}"
 					data-secsuite-confirm-title="{{ pl.blockIp ?? 'Block IP' }}"
 					data-secsuite-confirm-label="{{ pl.blockIp ?? 'Block IP' }}"
-					data-secsuite-confirm-warning="{{ pl.blockNetworkWarning ?? 'A network range affects every client inside it. Only block a range you are certain about.' }}"
+					data-secsuite-confirm-warning="{{ pl.selfBlockWarning ?? 'If an entered address or range contains your current source, this browser may immediately lose access to the website and Contao backend.' }} {{ pl.blockNetworkWarning ?? 'A network range affects every client inside it. Only block a range you are certain about.' }}"
+					data-secsuite-confirm-field="confirm_self_block"
 					data-secsuite-confirm-tone="warning">
 					{{ i.icon('discipline-protect') }} {{ pl.blockIp ?? 'Block IP' }}
 				</button>
 			</div>
-			<p class="secsuite-actions__note">{{ pl.manualBlockNote ?? 'Blocking here only affects the Contao backend login. It is an application-level block by the Security Suite — it does not change any server firewall.' }}</p>
+			<p class="secsuite-actions__note">{{ pl.manualBlockNote ?? 'Manually blocked addresses are denied access to both the website frontend and the Contao backend at application level. This does not change any server or network firewall.' }}</p>
 		</form>
 	</section>
 {% endif %}

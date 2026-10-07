@@ -52,6 +52,8 @@ final class StageTwoRequestLifecycleTest extends TestCase
     private Connection $connection;
     private FrozenClock $clock;
     private StageTwoRequestListener $listener;
+    private \Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings $settings;
+    private IpBlockRepository $blocks;
 
     protected function setUp(): void
     {
@@ -62,28 +64,28 @@ final class StageTwoRequestLifecycleTest extends TestCase
         $this->connection = SqliteDatabase::create();
         $this->clock = new FrozenClock(new \DateTimeImmutable('2026-10-05 12:00:00'));
         SqliteDatabase::addRoot($this->connection, SignedRecordFactory::HOST, fallback: true);
-        $settings = SettingsFactory::create($this->connection, $this->clock);
-        $settings->update([
+        $this->settings = SettingsFactory::create($this->connection, $this->clock);
+        $this->settings->update([
             SettingSchema::PROTECTION_ENABLED => '1',
             SettingSchema::PROTECTION_AUTO_BLOCK => '1',
             '__group_active_protection' => '1',
             SettingSchema::ABUSE_ENABLED => '1',
             '__group_request_abuse' => '1',
         ], 'runtime-test');
-        self::assertTrue($settings->protectionConfig()->enabled);
-        self::assertTrue($settings->protectionConfig()->autoBlock);
+        self::assertTrue($this->settings->protectionConfig()->enabled);
+        self::assertTrue($this->settings->protectionConfig()->autoBlock);
 
         $events = new SecurityEventRepository($this->connection, $this->clock);
         $matcher = new IpMatcher();
-        $blocks = new IpBlockRepository($this->connection, $this->clock, $matcher);
+        $this->blocks = new IpBlockRepository($this->connection, $this->clock, $matcher);
         $licenceFactory = new SignedRecordFactory();
         $entitlement = new EntitlementPolicy($licenceFactory->resolver($this->connection, $licenceFactory->recordBytes()));
         self::assertTrue($entitlement->isPro(), 'The runtime harness must exercise the Pro request path.');
-        $gate = new ProtectionGate($settings, $blocks, $matcher, $events, $entitlement, $this->clock);
+        $gate = new ProtectionGate($this->settings, $this->blocks, $matcher, $events, $entitlement, $this->clock);
         $sources = new SourceReputationRepository($this->connection, $this->clock, new ReputationScorer());
         $scope = new ScopeMatcher(new BackendMatcher(), new FrontendMatcher(), new RequestStack());
         $protection = new StageTwoRequestProtection(
-            $settings,
+            $this->settings,
             $gate,
             $scope,
             new ProbeSignatureCatalog(),
@@ -141,6 +143,64 @@ final class StageTwoRequestLifecycleTest extends TestCase
         }
     }
 
+    public function testManualBlockRejectsNormalFrontendRequestsWithGenericForbiddenResponse(): void
+    {
+        $blockedIp = '42.110.161.156';
+        $this->blocks()->manualBlock($blockedIp, 'administrator test', 'admin', 86400);
+
+        $blocked = $this->dispatch(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => $blockedIp]));
+        self::assertSame(403, $blocked->getResponse()?->getStatusCode());
+        self::assertSame('Access denied.', $blocked->getResponse()?->getContent());
+        self::assertStringContainsString('no-store', (string) $blocked->getResponse()?->headers->get('Cache-Control'));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT hitCount FROM tl_secsuite_ip_block WHERE ip = ?', [$blockedIp]));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT attemptCount + hitCount FROM tl_secsuite_ip_block WHERE ip = ?', [$blockedIp]));
+        self::assertSame($this->clock->now()->getTimestamp(), (int) $this->connection->fetchOne('SELECT lastActivityAt FROM tl_secsuite_ip_block WHERE ip = ?', [$blockedIp]));
+
+        self::assertFalse($this->dispatch(Request::create('/about?x=1', 'GET', [], [], [], ['REMOTE_ADDR' => '42.110.161.157']))->hasResponse());
+        self::assertFalse($this->dispatch(Request::create('/about', 'GET', [], [], [], ['REMOTE_ADDR' => '2001:db8::156']))->hasResponse());
+        self::assertFalse($this->dispatch(Request::create('/about', 'GET', [], [], [], ['REMOTE_ADDR' => '42.110.162.81']))->hasResponse());
+    }
+
+    public function testManualIpv6AndBothCidrFamiliesRejectOnlyContainedFrontendSources(): void
+    {
+        $this->blocks()->manualBlock('2001:db8:1234::/48', 'ipv6 range', 'admin', 86400);
+        $this->blocks()->manualBlock('203.0.113.0/24', 'ipv4 range', 'admin', 86400);
+
+        self::assertSame(403, $this->dispatch(Request::create('/de/', 'GET', [], [], [], ['REMOTE_ADDR' => '2001:db8:1234:beef::10']))->getResponse()?->getStatusCode());
+        self::assertSame(403, $this->dispatch(Request::create('/en/', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.210']))->getResponse()?->getStatusCode());
+        self::assertFalse($this->dispatch(Request::create('/en/', 'GET', [], [], [], ['REMOTE_ADDR' => '2001:db8:1235::10']))->hasResponse());
+        self::assertFalse($this->dispatch(Request::create('/en/', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.114.10']))->hasResponse());
+    }
+
+    public function testManualBlockStillAppliesWhenAutomaticProtectionIsOffAndWinsOverTrust(): void
+    {
+        $ip = '198.51.100.62';
+        $this->settings()->update([
+            SettingSchema::PROTECTION_ENABLED => '0',
+            SettingSchema::PROTECTION_TRUSTED_SOURCES => $ip,
+            '__group_active_protection' => '1',
+        ], 'runtime-test');
+        $this->blocks()->manualBlock($ip, 'manual precedence', 'admin', 86400);
+
+        self::assertSame(403, $this->dispatch(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => $ip]))->getResponse()?->getStatusCode());
+    }
+
+    public function testRemovingOneOverlappingManualBlockDoesNotRestoreFrontendAccess(): void
+    {
+        $exact = $this->blocks()->manualBlock('198.51.100.63', 'exact', 'admin', 0);
+        $network = $this->blocks()->manualBlock('198.51.100.0/24', 'range', 'admin', 0);
+
+        self::assertNotNull($exact);
+        self::assertNotNull($network);
+        self::assertSame(403, $this->dispatch(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => '198.51.100.63']))->getResponse()?->getStatusCode());
+
+        $this->blocks()->lift($exact->record->id, 'admin', 'test');
+        self::assertSame(403, $this->dispatch(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => '198.51.100.63']))->getResponse()?->getStatusCode());
+
+        $this->blocks()->lift($network->record->id, 'admin', 'test');
+        self::assertFalse($this->dispatch(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => '198.51.100.63']))->hasResponse());
+    }
+
     public function testFreeEntitlementDoesNotEnforceTheStageTwoListener(): void
     {
         $connection = SqliteDatabase::create();
@@ -168,6 +228,16 @@ final class StageTwoRequestLifecycleTest extends TestCase
         $this->listener->onKernelRequest($event);
 
         return $event;
+    }
+
+    private function blocks(): IpBlockRepository
+    {
+        return $this->blocks;
+    }
+
+    private function settings(): \Vtinnovations\ContaoSecuritySuite\Settings\SecuritySuiteSettings
+    {
+        return $this->settings;
     }
 
     private function kernel(): HttpKernelInterface

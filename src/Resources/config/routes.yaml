@@ -88,14 +88,13 @@ contao_security_suite_files_baseline:
 # Active Protection actions from the Login Security screen: block a source,
 # unblock one, add a source to the trusted list, toggle Attack Mode. POST +
 # backend scope; the controller re-checks the request token, a Pro entitlement
-# and the Login-module permission, and validates every IP / CIDR server-side. A
-# network (CIDR) block additionally needs an explicit confirm_network flag.
+# and the Login-module permission, and validates every IP / CIDR server-side.
 contao_security_suite_protection_action:
     path: /contao-security-suite/protection/{action}
     controller: Vtinnovations\ContaoSecuritySuite\Controller\Backend\ProtectionController
     methods: [POST]
     requirements:
-        action: 'block|unblock|trust|untrust|attack-mode|backend-lockdown|terminate-session|terminate-other-sessions|secure-now|external-block|external-unblock|external-test'
+        action: 'block|block-current|unblock|trust|untrust|attack-mode|backend-lockdown|terminate-session|terminate-other-sessions|secure-now|external-block|external-unblock|external-test'
     defaults:
         _scope: backend
         _token_check: true

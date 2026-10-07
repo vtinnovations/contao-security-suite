@@ -56,6 +56,7 @@ final class BackendLoginProtectionListener
         private readonly TranslatorInterface $translator,
         private readonly ?BackendLockdownService $lockdown = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?ClientIpResolver $clientIp = null,
     ) {
     }
 
@@ -74,7 +75,7 @@ final class BackendLoginProtectionListener
         }
 
         try {
-            $ip = ClientIpResolver::canonicalise($request->getClientIp());
+            $ip = ($this->clientIp ?? new ClientIpResolver())->resolve($request);
 
             if (null !== $this->lockdown && $this->isBackendLoginRequest($request) && $this->lockdown->rejectsLogin($request)) {
                 $event->setResponse(new Response('Access to the backend login is temporarily restricted.', Response::HTTP_FORBIDDEN, ['Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store']));
@@ -84,7 +85,7 @@ final class BackendLoginProtectionListener
             // A login submission additionally runs the (bounded) detection; every other backend
             // request only consults the standing blocks.
             $decision = $this->isBackendLoginAttempt($request)
-                ? $this->gate->preAuthDecision($ip)
+                ? $this->gate->preAuthDecision($ip, $this->attemptedUsername($request))
                 : $this->gate->standingBlockDecision($ip);
 
             if ($decision->allowed) {
@@ -105,7 +106,7 @@ final class BackendLoginProtectionListener
             }
 
             $request = $event->getRequest();
-            $ip = ClientIpResolver::canonicalise($request->getClientIp());
+            $ip = ($this->clientIp ?? new ClientIpResolver())->resolve($request);
             $username = $request->request->get('username');
             $username = \is_string($username) && '' !== $username ? mb_substr($username, 0, 128) : null;
 
@@ -128,6 +129,13 @@ final class BackendLoginProtectionListener
         }
 
         return $this->isBackendRequest($request);
+    }
+
+    private function attemptedUsername(Request $request): ?string
+    {
+        $value = $request->request->get('username');
+
+        return \is_string($value) && '' !== trim($value) ? mb_substr($value, 0, 128) : null;
     }
 
     private function isBackendLoginRequest(Request $request): bool

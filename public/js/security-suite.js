@@ -140,6 +140,9 @@
 
         var confirmBtn = d.querySelector('[data-secsuite-dialog-confirm]');
         var newConfirm = confirmBtn.cloneNode(true); // drop any previous listener
+        // Do not carry the previous submission's disabled state into the next
+        // confirmation. Otherwise the next action is inert until a reload.
+        newConfirm.disabled = false;
         confirmBtn.parentNode.replaceChild(newConfirm, confirmBtn);
         newConfirm.addEventListener('click', function () {
             newConfirm.disabled = true;
@@ -198,6 +201,14 @@
                 onConfirm: function () {
                     el.setAttribute('data-secsuite-confirmed', '1');
                     if (el.tagName === 'BUTTON' && el.form) {
+                        var confirmationField = el.getAttribute('data-secsuite-confirm-field');
+                        if (confirmationField) {
+                            var acknowledged = document.createElement('input');
+                            acknowledged.type = 'hidden';
+                            acknowledged.name = confirmationField;
+                            acknowledged.value = '1';
+                            el.form.appendChild(acknowledged);
+                        }
                         if (el.name) {
                             var hidden = document.createElement('input');
                             hidden.type = 'hidden';

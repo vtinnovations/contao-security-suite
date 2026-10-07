@@ -4,6 +4,12 @@
 
 Stage 2 erweitert den bestehenden Backend-Anmeldeschutz auf ausgewählte Anwendungspunkte.
 
+Eine ausdrückliche manuelle Quellensperre wird vor dem automatischen Stage-2-Schalter geprüft und weist
+jede Contao-/PHP-Anfrage der passenden IPv4-/IPv6-Adresse oder des CIDR-Bereichs mit einer allgemeinen
+HTTP-403-Antwort ab. Das ist eine Sperre auf Anwendungsebene: Apache/nginx kann eine direkt angeforderte
+statische Datei weiterhin vor PHP ausliefern. Automatische stehende Sperren behalten ihren bisherigen
+Stage-2-Geltungsbereich und ihre Vertrauenslogik; manuelle Sperren haben immer Vorrang.
+
 ## Laufzeitmodell
 
 `StageTwoRequestProtection` bewertet eine Anfrage deterministisch anhand von IP, Pfad, Methode,

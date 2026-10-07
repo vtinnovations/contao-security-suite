@@ -69,7 +69,9 @@ Pfad-Repository oder über den Contao Manager aus dem V‑T.ONE-Paketkanal insta
 
 ## Systemvoraussetzungen
 
-- Eine lauffähige Contao-5.3-Installation mit Datenbankzugriff.
+- Eine lauffähige Contao-Installation (`^5.3`; das Lizenzfeld unter Contao → Einstellungen ist gegen die
+  Quellen von Contao 5.7.12 geprüft, die Test-Suite läuft auf diesem Release; 5.3 ist durch die deklarierte
+  Constraint abgedeckt, wurde hier aber nicht erneut ausgeführt) mit Datenbankzugriff.
 - Composer für die Installation und Aktualisierung des Bundles.
 - Schreibrechte auf das Contao-Projektverzeichnis `var/` – insbesondere
   `var/contao_security_suite/`, wo die Suite private Laufzeitdaten außerhalb des öffentlichen
@@ -181,15 +183,18 @@ Reihenfolge wie in der Registerkartenleiste der Suite:
   nutzt die aufgezeichneten Fehlanmeldungs-Ereignisse (kein zweites Zählsystem) und wirkt auf die
   **Quell-IP** bzw. die Kombination aus IP und Benutzername – nie auf eine `tl_user`-Zeile: Ein
   angegriffener Benutzername erhöht den Schweregrad, sperrt das Konto aber nie. Eine bestehende Sperre – manuell oder automatisch, exakte IPv4/IPv6 oder
-  CIDR – wird bei **jeder Backend-Anfrage** durchgesetzt, einschließlich des Anmeldeformulars (`GET`), mit
-  `429` und einer allgemeinen Meldung; das öffentliche Frontend wird nie berührt. Die automatische
+  CIDR – automatische Sperren werden bei **jeder Backend-Anfrage** durchgesetzt, einschließlich des
+  Anmeldeformulars (`GET`), mit `429` und einer allgemeinen Meldung. Eine ausdrückliche manuelle Sperre
+  wird zusätzlich auf Anwendungsebene bei jeder Contao/PHP-Anfrage durchgesetzt: Website-Frontend und
+  Backend erhalten `403` bzw. die bestehende Backend-Schutzantwort; der Webserver kann direkt ausgelieferte
+  statische Dateien weiterhin vor PHP bedienen. Die automatische
   Erkennung lässt sich abschalten, ohne von Hand gesetzte Sperren aufzuheben. Vorrang: Eine
   vertrauenswürdige Quelle umgeht *automatische* Sperren, eine ausdrückliche *manuelle* Sperre gewinnt
   immer (das Sperren einer vertrauenswürdigen Quelle verlangt eine Bestätigung). Quellen über dem
   Schwellwert werden mit `429` + `Retry-After` gedrosselt und – bei eingeschalteter automatischer
   Sperrung – temporär mit eskalierender Dauer gesperrt (erste, wiederholte, schwere Sperre).
   Administratoren können Quellen sperren, entsperren und als vertrauenswürdig markieren (exakte IPs
-  oder CIDR-Bereiche; eine Netzwerksperre braucht eine zusätzliche Bestätigung) und den
+  oder CIDR-Bereiche, je eine Adresse oder ein Bereich pro Zeile) und den
   **Angriffsmodus** ein- und ausschalten – strengere Schwellen und längere Sperren, bis er
   ausgeschaltet wird. Vertrauenswürdige Quellen umgehen jeden automatischen Schutz. Solange eine
   Quelle gesperrt ist, erhöhen wiederholte Versuche nur einen Zähler auf ihrer Sperrzeile. Der
@@ -197,6 +202,7 @@ Reihenfolge wie in der Registerkartenleiste der Suite:
   Anfrage zugelassen. Er vertraut nie eine beliebige IP, hebt nie eine Angriffssperre auf und
   schaltet den Angriffsmodus nie von selbst ab; der Aktive Schutz erzeugt keine Feststellungen, die
   Behebung schaltet ihn daher weder ein noch aus. Die Sperren liegen in `tl_secsuite_ip_block`.
+- **Korrelation verteilter Angriffe (Pro)** – Feindliche Backend-Fehlversuche und sensible Frontend-Beobachtungen werden in gemeinsam genutzten Datenbank-Buckets über wechselnde IPv4/IPv6-Quellen, Kontoziele, kanonische Pfadfamilien, /24- bzw. /64-Netzwerksignale und siteweite Geschwindigkeit aggregiert. Das Standard-Korrelationsfenster beträgt 60 Sekunden und ist in den Einstellungen konfigurierbar. So werden verteilte Brute-Force-, Password-Spraying- und Credential-Angriffsmuster erkannt, ohne das Zielkonto zu deaktivieren; der Schutz bleibt auf Anwendungsebene und behauptet weder eine universelle Botnet-Abwehr noch Firewall-Durchsetzung.
 - **Stage 3: adaptive Challenge und Sitzungen (Pro)** – Quellen mit erhöhtem, aber noch nicht
   blockwürdigem Risiko erhalten eine kurzlebige, sitzungsgebundene lokale Rechenaufgabe. Sie wird
   nicht bei normalen Administratoren oder vertrauenswürdigen Quellen angezeigt und ist kein

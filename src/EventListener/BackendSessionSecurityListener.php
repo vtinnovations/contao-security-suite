@@ -32,6 +32,7 @@ use Vtinnovations\ContaoSecuritySuite\Protection\SessionRiskScorer;
 use Vtinnovations\ContaoSecuritySuite\Protection\SourceReputationRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\ProtectionGate;
 use Vtinnovations\ContaoSecuritySuite\Protection\SecurityNotificationService;
+use Vtinnovations\ContaoSecuritySuite\Protection\DistributedAttackDetector;
 
 final class BackendSessionSecurityListener
 {
@@ -47,6 +48,7 @@ final class BackendSessionSecurityListener
         private readonly string $secret,
         private readonly ?SecurityNotificationService $notifications = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?DistributedAttackDetector $distributed = null,
     ) {
     }
 
@@ -66,7 +68,9 @@ final class BackendSessionSecurityListener
             $challengeRequired = $this->challenge->shouldChallenge($request) || $challengePassed;
             $hash = $this->hashSession($request->getSession()->getId());
             $score = $this->risk->score($profile, $challengePassed, false, false, $this->sessions->countActiveForUser((int) $user->id), $this->gate->attackModeActive());
-            $this->sessions->create((int) $user->id, (string) $user->username, $hash, $ip, $this->fingerprint($request->headers->get('User-Agent')), $challengeRequired, $challengePassed, $score, $score >= 40 ? 'Successful login followed recent security activity' : null);
+            $duringDistributedAttack = $this->distributed?->accountAttackActive((string) $user->username) ?? false;
+            $score = $duringDistributedAttack ? min(100, $score + 40) : $score;
+            $this->sessions->create((int) $user->id, (string) $user->username, $hash, $ip, $this->fingerprint($request->headers->get('User-Agent')), $challengeRequired, $challengePassed, $score, $duringDistributedAttack ? 'Successful login during an active distributed attack' : ($score >= 40 ? 'Successful login followed recent security activity' : null));
             $this->events->recordProtectionEvent(EventType::SessionStarted, $score >= 40 ? Severity::High : Severity::Info, $ip, (string) $user->username, 'Backend session started', ['riskScore' => $score, 'challengePassed' => $challengePassed ? '1' : '0']);
             if ($score >= 40) {
                 $this->events->recordProtectionEvent(EventType::SessionAnomalyDetected, Severity::High, $ip, (string) $user->username, 'Suspicious backend session activity', ['riskScore' => $score, 'reason' => 'Successful login after recent security activity']);

@@ -18,9 +18,9 @@ use Vtinnovations\ContaoSecuritySuite\Remediation\GuidanceSource;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationGuidance;
 use Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText;
 use Vtinnovations\ContaoSecuritySuite\Users\AccountConcern;
-use Vtinnovations\ContaoSecuritySuite\Users\BackendAccount;
 use Vtinnovations\ContaoSecuritySuite\Users\BackendAccountDirectory;
 use Vtinnovations\ContaoSecuritySuite\Users\UserAccessOverview;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
  * Deep links and exact steps for the human-only user findings.
@@ -37,6 +37,7 @@ final class UserGuidance implements GuidanceSource
     public function __construct(
         private readonly BackendAccountDirectory $accounts,
         private readonly UserAccessOverview $overview,
+        private readonly UrlGeneratorInterface $urlGenerator,
         private readonly RemediationText $text = new RemediationText(),
     ) {
     }
@@ -63,13 +64,13 @@ final class UserGuidance implements GuidanceSource
         foreach ($this->accounts->accounts() as $account) {
             if ($account->isActive && !$account->hasTwoFactor && $account->isAdmin) {
                 $names[] = $account->username;
-                $links[] = ['label' => $this->text->t('guide.openUser', [$account->username]), 'url' => $this->userUrl($account)];
+                $links[] = ['label' => $this->text->t('guide.openUser', [$account->username]), 'url' => $this->userUrl($account->id)];
             }
         }
 
         foreach ($this->accounts->accounts() as $account) {
             if ($account->isActive && !$account->hasTwoFactor && !$account->isAdmin && \count($links) < 25) {
-                $links[] = ['label' => $this->text->t('guide.openUser', [$account->username]), 'url' => $this->userUrl($account)];
+                $links[] = ['label' => $this->text->t('guide.openUser', [$account->username]), 'url' => $this->userUrl($account->id)];
             }
         }
 
@@ -79,7 +80,7 @@ final class UserGuidance implements GuidanceSource
                 $this->text->t('guide.twoFactorHow'),
                 $this->text->t('guide.twoFactorEnforce'),
             ],
-            '/contao?do=login',
+            $this->backendUrl(['do' => 'security']),
             'configureTwoFactor',
             $this->text->t('guide.reason.twoFactor'),
             $links,
@@ -99,13 +100,13 @@ final class UserGuidance implements GuidanceSource
             $steps[] = $concern->subject.' — '.$concern->detail;
 
             if (null !== $concern->accountId && $concern->accountId > 0) {
-                $links[] = ['label' => $this->text->t('guide.openUser', [$concern->subject]), 'url' => '/contao?do=user&act=edit&id='.$concern->accountId];
+                $links[] = ['label' => $this->text->t('guide.openUser', [$concern->subject]), 'url' => $this->userUrl($concern->accountId)];
             }
         }
 
         $steps[] = $this->text->t('guide.hygieneDecision');
 
-        return new RemediationGuidance($steps, '/contao?do=user', 'reviewPermissions', $this->text->t('guide.reason.adminDecision'), \array_slice($links, 0, 25));
+        return new RemediationGuidance($steps, $this->backendUrl(['do' => 'user']), 'reviewPermissions', $this->text->t('guide.reason.adminDecision'), \array_slice($links, 0, 25));
     }
 
     private function groups(): RemediationGuidance
@@ -122,17 +123,33 @@ final class UserGuidance implements GuidanceSource
             $steps[] = $concern->subject.' — '.$concern->detail;
 
             if (null !== $concern->accountId && $concern->accountId > 0) {
-                $links[] = ['label' => $this->text->t('guide.openGroup', [$concern->subject]), 'url' => '/contao?do=user_group&act=edit&id='.$concern->accountId];
+                $links[] = ['label' => $this->text->t('guide.openGroup', [$concern->subject]), 'url' => $this->groupUrl($concern->accountId)];
             }
         }
 
         $steps[] = $this->text->t('guide.groupsDecision');
 
-        return new RemediationGuidance($steps, '/contao?do=user_group', 'reviewPermissions', $this->text->t('guide.reason.adminDecision'), \array_slice($links, 0, 25));
+        return new RemediationGuidance($steps, $this->backendUrl(['do' => 'group']), 'reviewPermissions', $this->text->t('guide.reason.adminDecision'), \array_slice($links, 0, 25));
     }
 
-    private function userUrl(BackendAccount $account): string
+    private function userUrl(int $accountId): string
     {
-        return '/contao?do=user&act=edit&id='.$account->id;
+        return $this->urlGenerator->generate('contao_backend', ['do' => 'user', 'act' => 'edit', 'id' => $accountId]);
+    }
+
+    private function groupUrl(int $groupId): string
+    {
+        return $this->urlGenerator->generate('contao_backend', ['do' => 'group', 'act' => 'edit', 'id' => $groupId]);
+    }
+
+    /**
+     * Contao keeps the backend module selector in the query string, while the
+     * route prefix is configurable. Always let Contao generate that URL.
+     *
+     * @param array<string, int|string> $parameters
+     */
+    private function backendUrl(array $parameters): string
+    {
+        return $this->urlGenerator->generate('contao_backend', $parameters);
     }
 }

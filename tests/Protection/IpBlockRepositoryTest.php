@@ -110,6 +110,58 @@ final class IpBlockRepositoryTest extends TestCase
         self::assertNull($this->repo->enforcedBlockFor('203.0.114.1'));
     }
 
+    public function testManualBlockSupportsIpv6AndCanonicalNetworkDuplicates(): void
+    {
+        $first = $this->repo->manualBlock('2001:0DB8:1234:abcd::/48', 'range', 'admin', 0);
+        $second = $this->repo->manualBlock('2001:db8:1234::/48', 'range', 'admin', 0);
+
+        self::assertNotNull($first);
+        self::assertNotNull($second);
+        self::assertTrue($first->created);
+        self::assertFalse($second->created);
+        self::assertSame('2001:db8:1234::/48', (string) $this->connection->fetchOne('SELECT cidr FROM tl_secsuite_ip_block'));
+        self::assertNotNull($this->repo->enforcedBlockFor('2001:db8:1234:beef::10'));
+        self::assertNull($this->repo->enforcedBlockFor('2001:db8:1235::10'));
+    }
+
+    public function testOverlappingExactAndNetworkBlocksRemainIndependentWhenOneIsLifted(): void
+    {
+        $exact = $this->repo->manualBlock('203.0.113.10', 'exact', 'admin', 0);
+        $network = $this->repo->manualBlock('203.0.113.0/24', 'range', 'admin', 0);
+
+        self::assertNotNull($exact);
+        self::assertNotNull($network);
+        self::assertNotNull($this->repo->enforcedBlockFor('203.0.113.10'));
+
+        $this->repo->lift($exact->record->id, 'admin', 'test');
+        self::assertNotNull($this->repo->enforcedBlockFor('203.0.113.10'));
+
+        $this->repo->lift($network->record->id, 'admin', 'test');
+        self::assertNull($this->repo->enforcedBlockFor('203.0.113.10'));
+    }
+
+    public function testManualNetworkWinsWhenItOverlapsAnAutomaticExactBlock(): void
+    {
+        $this->repo->autoBlock('203.0.113.10', IpBlockRecord::RULE_SOURCE_IP, 'automatic', null, 900, 10, 0, false);
+        $manual = $this->repo->manualBlock('203.0.113.0/24', 'manual range', 'admin', 0);
+
+        self::assertNotNull($manual);
+        self::assertTrue($this->repo->enforcedBlockFor('203.0.113.10')?->isManual());
+    }
+
+    public function testIpv6OverlappingBlocksAlsoRequireBothRecordsToBeLifted(): void
+    {
+        $exact = $this->repo->manualBlock('2001:db8:1234::10', 'exact', 'admin', 0);
+        $network = $this->repo->manualBlock('2001:db8:1234::/48', 'range', 'admin', 0);
+
+        self::assertNotNull($exact);
+        self::assertNotNull($network);
+        $this->repo->lift($exact->record->id, 'admin', 'test');
+        self::assertNotNull($this->repo->enforcedBlockFor('2001:db8:1234::10'));
+        $this->repo->lift($network->record->id, 'admin', 'test');
+        self::assertNull($this->repo->enforcedBlockFor('2001:db8:1234::10'));
+    }
+
     public function testPurgeKeepsActiveAndRecentFinishedBlocks(): void
     {
         $this->repo->autoBlock('203.0.113.1', IpBlockRecord::RULE_SOURCE_IP, 'r', null, 60, 5, 0, false);

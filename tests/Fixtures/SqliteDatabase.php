@@ -131,7 +131,6 @@ final class SqliteDatabase
                 currentLogin INTEGER NOT NULL DEFAULT 0,
                 dateAdded INTEGER NOT NULL DEFAULT 0,
                 pwChange INTEGER NOT NULL DEFAULT 0,
-                locked INTEGER NOT NULL DEFAULT 0,
                 inherit TEXT NOT NULL DEFAULT 'group',
                 groups TEXT NULL,
                 modules TEXT NULL
@@ -369,6 +368,25 @@ final class SqliteDatabase
             )
             SQL);
         $connection->executeStatement('CREATE UNIQUE INDEX ux_request_window ON tl_secsuite_request_window (ip, action, windowStart)');
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE tl_secsuite_attack_window (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tstamp INTEGER NOT NULL DEFAULT 0,
+                windowStart INTEGER NOT NULL DEFAULT 0,
+                dimension TEXT NOT NULL DEFAULT '',
+                campaignKey TEXT NOT NULL DEFAULT '',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                sourceBitmap TEXT NOT NULL DEFAULT '',
+                targetBitmap TEXT NOT NULL DEFAULT '',
+                networkBitmap TEXT NOT NULL DEFAULT '',
+                firstSeen INTEGER NOT NULL DEFAULT 0,
+                lastSeen INTEGER NOT NULL DEFAULT 0,
+                escalated INTEGER NOT NULL DEFAULT 0,
+                successCount INTEGER NOT NULL DEFAULT 0
+            )
+            SQL);
+        $connection->executeStatement('CREATE UNIQUE INDEX ux_attack_window ON tl_secsuite_attack_window (dimension, campaignKey, windowStart)');
+        $connection->executeStatement('CREATE INDEX ix_attack_window_last_seen ON tl_secsuite_attack_window (lastSeen)');
         $connection->executeStatement(<<<'SQL'
             CREATE TABLE tl_secsuite_notification (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -68,7 +68,9 @@ repository, or through the Contao Manager from the V‑T.ONE package channel.
 
 ## System requirements
 
-- A working Contao 5.3 installation with database access.
+- A working Contao installation (`^5.3`; the licence panel in Contao → Settings is verified against the
+  Contao 5.7.12 sources, the test-suite runs on that release; 5.3 is covered by the declared constraint but not
+  re-run here) with database access.
 - Composer for installing and updating the bundle.
 - Write access to the Contao project directory `var/` – in particular
   `var/contao_security_suite/`, where the suite keeps private runtime data outside the public
@@ -180,8 +182,11 @@ Order as shown in the suite's tab bar:
   recorded failed-login events (no second counting system) and acts on the **source IP** or the
   IP + username combination, never on a `tl_user` row: a username under attack raises severity, it
   never locks the account. A standing block – manual or automatic, exact IPv4/IPv6 or CIDR – is enforced on
-  **every backend request**, the login form (`GET`) included, with `429` and a generic message; the public
-  frontend is never touched. Automatic detection can be switched off without lifting blocks set by hand.
+  **every backend request**, the login form (`GET`) included, with `429` and a generic message. An explicit
+  manual block is additionally enforced at application level on every Contao/PHP request: the website
+  frontend and backend receive `403` or the existing backend-protection response; a web server can still
+  serve a static file directly before PHP. Automatic detection can be switched off without lifting blocks
+  set by hand.
   Precedence: a trusted source bypasses *automatic* blocks, an explicit *manual* block always wins (blocking
   a trusted source asks for a confirmation). Over-threshold sources are rate limited with `429` + `Retry-After` and,
   with automatic blocking on, blocked temporarily with an escalating duration (first, repeat,
@@ -193,6 +198,7 @@ Order as shown in the suite's tab bar:
   trusts an arbitrary IP, never lifts an attack block and never turns Attack Mode off on its own;
   Active Protection produces no findings, so remediation never switches it on or off. Blocks live in
   `tl_secsuite_ip_block`.
+- **Distributed attack correlation (Pro)** – hostile backend failures and sensitive frontend observations are aggregated in shared database buckets across rotating IPv4/IPv6 sources, target accounts, canonical route families, /24 or /64 network signals and site-wide velocity. The default correlation window is 60 seconds and is configurable from Settings. This detects distributed brute force, password spraying and credential-attack-style route campaigns without disabling the targeted account; it remains application-level protection and does not claim universal botnet or firewall enforcement.
 - **Stage 3: adaptive challenge and sessions (Pro)** – sources with elevated but not yet blocking
   risk receive a short-lived, session-bound local arithmetic challenge. It is not shown to normal
   administrators or trusted sources and is not a permanent IP trust grant. Successful backend

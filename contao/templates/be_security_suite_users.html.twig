@@ -140,19 +140,18 @@
 				<tbody>
 				{% for a in view.accounts %}
 					<tr>
-						<td><b>{{ a.username }}</b>{% if a.name and a.name != a.username %}<br><span class="secsuite-muted">{{ a.name }}</span>{% endif %}</td>
+						<td><a href="{{ path('contao_backend', {do: 'user', act: 'edit', id: a.id}) }}"><b>{{ a.username }}</b></a>{% if a.name and a.name != a.username %}<br><span class="secsuite-muted">{{ a.name }}</span>{% endif %}</td>
 						<td>{% if a.isAdmin %}<span class="secsuite-badge" data-token="info">{{ c.admin ?? 'Administrator' }}</span>{% else %}<span class="secsuite-muted">{{ c.user ?? 'User' }}</span>{% endif %}</td>
 						<td>
 							{% if a.isDisabled %}<span class="secsuite-badge" data-token="warning">{{ c.disabledState ?? 'Disabled' }}</span>
 							{% elseif a.isActive %}<span class="secsuite-badge" data-token="positive">{{ c.activeState ?? 'Active' }}</span>
 							{% else %}<span class="secsuite-badge" data-token="neutral">{{ c.inactiveState ?? 'Outside window' }}</span>{% endif %}
-							{% if a.locked %} <span class="secsuite-badge" data-token="high">{{ c.locked ?? 'Locked' }}</span>{% endif %}
 						</td>
 						<td>{% if a.hasTwoFactor %}{{ i.icon('severity-success') }}{% else %}<span class="secsuite-badge" data-token="{{ a.isActive and a.isAdmin ? 'high' : 'warning' }}">{{ c.no2fa ?? 'No' }}</span>{% endif %}</td>
 						<td class="secsuite-muted">
 							{%- if a.isAdmin -%}{{ c.allAccess ?? 'all (admin)' }}
 							{%- elseif a.groupIds is empty -%}—
-							{%- else -%}{% for gid in a.groupIds %}{{ view.groupNames[gid] ?? ('#' ~ gid) }}{{ not loop.last ? ', ' }}{% endfor %}{%- endif -%}
+							{%- else -%}{% for gid in a.groupIds %}{% if view.groupNames[gid] is defined %}<a href="{{ path('contao_backend', {do: 'group', act: 'edit', id: gid}) }}">{{ view.groupNames[gid] }}</a>{% else %}#{{ gid }}{% endif %}{{ not loop.last ? ', ' }}{% endfor %}{%- endif -%}
 						</td>
 						<td class="secsuite-muted">{{ a.lastLogin ? a.lastLogin|date('d.m.Y') : (c.never ?? 'never') }}</td>
 					</tr>
@@ -186,7 +185,7 @@
 					<tbody>
 					{% for g in view.groups %}
 						<tr>
-							<td><b>{{ g.name }}</b>{% if g.isDisabled %} <span class="secsuite-badge" data-token="neutral">{{ c.groupDisabled ?? 'disabled' }}</span>{% endif %}
+							<td><a href="{{ path('contao_backend', {do: 'group', act: 'edit', id: g.id}) }}"><b>{{ g.name }}</b></a>{% if g.isDisabled %} <span class="secsuite-badge" data-token="neutral">{{ c.groupDisabled ?? 'disabled' }}</span>{% endif %}
 								{% if g.isBroadlyPrivileged %}<br><span class="secsuite-muted">{{ g.reviewFlags|join('; ') }}</span>{% endif %}
 							</td>
 							<td>{{ g.memberCount }}</td>

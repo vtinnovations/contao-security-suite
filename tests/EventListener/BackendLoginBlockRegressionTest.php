@@ -37,12 +37,11 @@ use Vtinnovations\ContaoSecuritySuite\Tests\Fixtures\SignedRecordFactory;
 use Vtinnovations\ContaoSecuritySuite\Tests\Fixtures\SqliteDatabase;
 
 /**
- * REGRESSION — "a manually blocked IP can still open the backend login".
+ * REGRESSION — a manual source block is global at application level.
  *
  * Root cause: the protection listener only inspected the login *POST* (`tl_login` form submit),
- * so a blocked source still received the ordinary login form on the GET; and standing blocks were
- * only consulted while automatic detection was switched on. A block must stop the whole BACKEND
- * surface for that source — and nothing of the frontend.
+ * The same standing-block decision must stop the whole BACKEND surface and the
+ * frontend request boundary for the exact resolved source.
  */
 final class BackendLoginBlockRegressionTest extends TestCase
 {
@@ -169,15 +168,6 @@ final class BackendLoginBlockRegressionTest extends TestCase
         self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         foreach (['admin', 'reasons', 'threshold', self::IP] as $leak) {
             self::assertStringNotContainsString($leak, (string) $response->getContent());
-        }
-    }
-
-    public function testTheFrontendIsNeverBlocked(): void
-    {
-        $this->blocks->manualBlock(self::IP, 'x', 'admin', 86400);
-
-        foreach (['/', '/en/home.html', '/files/image.jpg', '/_contao/page'] as $path) {
-            self::assertNull($this->respondStatus('GET', $path, self::IP), $path.' is a public / frontend request');
         }
     }
 

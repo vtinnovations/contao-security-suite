@@ -61,9 +61,11 @@ final class SecurityNotificationService
     {
         return match ($trigger) {
             EventType::SourceAutoBlocked, EventType::PasswordSprayBlocked, EventType::RepeatOffenderDetected => (bool) $this->settings->get(SettingSchema::NOTIFY_BLOCKS),
-            EventType::MaliciousPathProbe, EventType::ProbeAttackDetected, EventType::FrontendRateLimited, EventType::PasswordResetRateLimited => (bool) $this->settings->get(SettingSchema::NOTIFY_ATTACKS),
+            EventType::MaliciousPathProbe, EventType::ProbeAttackDetected, EventType::FrontendRateLimited, EventType::PasswordResetRateLimited,
+            EventType::DistributedAccountAttack, EventType::DistributedPasswordSpray, EventType::DistributedRouteAttack,
+            EventType::SiteAttackVelocityHigh, EventType::DistributedAttackEscalated => (bool) $this->settings->get(SettingSchema::NOTIFY_ATTACKS),
             EventType::DangerousUploadBlocked => (bool) $this->settings->get(SettingSchema::NOTIFY_UPLOADS),
-            EventType::LoginSucceeded => (bool) $this->settings->get(SettingSchema::NOTIFY_SUCCESS_AFTER_ATTACK),
+            EventType::LoginSucceeded, EventType::SuccessfulLoginDuringAttack => (bool) $this->settings->get(SettingSchema::NOTIFY_SUCCESS_AFTER_ATTACK),
             EventType::ChallengeFailed => (bool) $this->settings->get(SettingSchema::NOTIFY_ATTACKS),
             default => true,
         };
@@ -84,6 +86,11 @@ final class SecurityNotificationService
             EventType::LoginSucceeded => 'loginAfterAttack',
             EventType::AttackModeEnabled => 'attackMode',
             EventType::ChallengeFailed => 'challengeFailure',
+            EventType::DistributedAccountAttack => 'distributedAccount',
+            EventType::DistributedPasswordSpray => 'distributedSpray',
+            EventType::DistributedRouteAttack => 'distributedRoute',
+            EventType::SiteAttackVelocityHigh, EventType::DistributedAttackEscalated => 'siteVelocity',
+            EventType::SuccessfulLoginDuringAttack => 'successfulDistributed',
             EventType::SessionAnomalyDetected => 'sessionAnomaly',
             EventType::BackendLockdownEnabled, EventType::BackendLockdownDisabled => 'lockdown',
             default => null,

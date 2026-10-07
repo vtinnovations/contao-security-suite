@@ -11,6 +11,12 @@ sources, reputation, Attack Mode and Pro entitlement. It produces a deterministi
 `throttle` or `reject` decision with a reason, score and metadata. The existing `ProtectionGate`
 remains the single authority for automatic block duration and escalation.
 
+An explicit manual source block is checked before the automatic Stage-2 switch and rejects every
+Contao/PHP request from the matching IPv4/IPv6 address or CIDR with a generic HTTP 403. This is an
+application-level boundary: Apache/nginx may still serve a directly requested static file before PHP.
+Automatic standing blocks retain their existing Stage-2 scope and trusted-source policy; manual blocks
+always take precedence over trust.
+
 ## Reputation and database load
 
 `tl_secsuite_source` stores at most one aggregated profile per canonical IP. Weights are backend

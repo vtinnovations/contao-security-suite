@@ -26,6 +26,7 @@ use Vtinnovations\ContaoSecuritySuite\Persistence\SecurityEventRepository;
 use Vtinnovations\ContaoSecuritySuite\Security\BackendUserLookup;
 use Vtinnovations\ContaoSecuritySuite\Protection\SourceReputationRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\SecurityNotificationService;
+use Vtinnovations\ContaoSecuritySuite\Protection\DistributedAttackDetector;
 use Vtinnovations\ContaoSecuritySuite\Enum\EventType;
 
 /**
@@ -52,6 +53,7 @@ final class BackendLoginListener
         private readonly ?LoggerInterface $logger = null,
         private readonly ?SourceReputationRepository $reputation = null,
         private readonly ?SecurityNotificationService $notifications = null,
+        private readonly ?DistributedAttackDetector $distributed = null,
     ) {
     }
 
@@ -76,6 +78,7 @@ final class BackendLoginListener
             }
 
             $request = $event->getRequest();
+            $this->distributed?->observeSuccessfulLogin($request->getClientIp(), (string) $user->username);
             $ip = $request->getClientIp();
             $profile = null !== $ip ? $this->reputation?->find($ip) : null;
             if (null !== $profile && $profile->riskScore >= 50) {

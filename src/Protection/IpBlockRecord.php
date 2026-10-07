@@ -126,4 +126,10 @@ final readonly class IpBlockRecord
 
         return max(0, $this->expiresAt - $now);
     }
+
+    /** Total attempts represented by the initiating count and later rejected hits. */
+    public function totalAttempts(): int
+    {
+        return $this->attemptCount + $this->hitCount;
+    }
 }

@@ -52,8 +52,34 @@ final class IpBlockRepository
      */
     public function enforcedBlockFor(string $ip): ?IpBlockRecord
     {
+        $candidates = $this->matchingBlocks($ip);
+
+        foreach ($candidates as $candidate) {
+            if ($candidate->isManual()) {
+                return $candidate;
+            }
+        }
+
+        return $candidates[0] ?? null;
+    }
+
+    /**
+     * Every currently enforced block (exact-IP and CIDR, manual and automatic) that matches the
+     * address. Read-only: it never records a hit, so the admin diagnostic can use the very same
+     * lookup that enforcement uses without disturbing the counters.
+     *
+     * @return list<IpBlockRecord>
+     */
+    public function matchingBlocks(string $ip): array
+    {
         if (!$this->isAvailable()) {
-            return null;
+            return [];
+        }
+
+        $ip = ClientIpResolver::canonicalise($ip);
+
+        if (null === $ip) {
+            return [];
         }
 
         $now = $this->clock->now()->getTimestamp();
@@ -66,24 +92,28 @@ final class IpBlockRepository
                 ['ip' => $ip],
             );
 
+            $candidates = [];
+
             if (false !== $row) {
                 $record = IpBlockRecord::fromRow($row);
 
                 if ($record->isEnforced($now)) {
-                    return $record;
+                    $candidates[] = $record;
                 }
             }
 
             foreach ($this->activeNetworkBlocks() as $network) {
                 if ($network->isEnforced($now) && null !== $network->cidr && $this->matcher->matches($ip, $network->cidr)) {
-                    return $network;
+                    $candidates[] = $network;
                 }
             }
+
+            return $candidates;
         } catch (\Throwable $e) {
-            $this->fail('enforcedBlockFor', $e);
+            $this->fail('matchingBlocks', $e);
         }
 
-        return null;
+        return [];
     }
 
     /**
@@ -124,9 +154,14 @@ final class IpBlockRepository
      */
     public function manualBlock(string $target, string $reason, string $actor, int $durationSeconds): ?BlockOutcome
     {
-        $isNetwork = str_contains($target, '/');
-        $ip = $isNetwork ? explode('/', $target, 2)[0] : (ClientIpResolver::canonicalise($target) ?? $target);
-        $ip = ClientIpResolver::canonicalise($ip) ?? $ip;
+        $target = $this->matcher->canonicalise($target);
+
+        if (null === $target) {
+            return null;
+        }
+
+        $isNetwork = $this->matcher->isNetwork($target);
+        $ip = $isNetwork ? explode('/', $target, 2)[0] : $target;
 
         return $this->createOrExtend(
             $ip,

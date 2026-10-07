@@ -23,6 +23,7 @@ use Vtinnovations\ContaoSecuritySuite\Protection\ExternalEnforcementService;
 use Vtinnovations\ContaoSecuritySuite\Protection\IpBlockRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\SourceReputationRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\ThreatIntelligenceService;
+use Vtinnovations\ContaoSecuritySuite\Protection\DistributedAttackDetector;
 
 /** Builds bounded, secret-free incident evidence from aggregated persistence. */
 final class IncidentEvidenceService
@@ -36,6 +37,7 @@ final class IncidentEvidenceService
         private readonly ExternalEnforcementService $external,
         private readonly ThreatIntelligenceService $intelligence,
         private readonly ?\Vtinnovations\ContaoSecuritySuite\Edition\EntitlementPolicy $entitlement = null,
+        private readonly ?DistributedAttackDetector $distributed = null,
     ) {
     }
 
@@ -79,6 +81,13 @@ final class IncidentEvidenceService
                 'targeted_usernames' => $profile->targetedUsernames, 'probe_signatures' => $profile->probeSignatures,
             ],
             'events' => $events,
+            'distributed_campaigns' => array_map(static fn ($campaign): array => [
+                'type' => $campaign->type, 'target_category' => $campaign->targetCategory,
+                'attempts' => $campaign->attempts, 'distinct_sources' => $campaign->distinctSources,
+                'distinct_targets' => $campaign->distinctTargets, 'distinct_networks' => $campaign->distinctNetworks,
+                'first_seen' => date(DATE_ATOM, $campaign->firstSeen), 'last_seen' => date(DATE_ATOM, $campaign->lastSeen),
+                'response' => $campaign->response,
+            ], $this->distributed?->activeCampaigns(100) ?? []),
             'blocks' => array_map(static fn ($block): array => ['id' => $block->id, 'target' => $block->target(), 'status' => $block->status, 'reason' => $block->reason, 'created_at' => $block->createdAt, 'expires_at' => $block->expiresAt], $blocks),
             'sessions' => array_map(static fn ($session): array => ['id' => $session->id, 'username' => $session->username, 'login_at' => $session->loginAt, 'last_activity_at' => $session->lastActivityAt, 'ip' => $session->ip, 'risk_score' => $session->riskScore, 'suspicious' => $session->suspicious, 'challenge_required' => $session->challengeRequired, 'challenge_passed' => $session->challengePassed, 'status' => $session->status()], $sessions),
             'external_enforcement' => array_map(static fn ($row): array => ['provider' => $row->provider, 'operation' => $row->operation, 'status' => $row->status, 'external_id_present' => null !== $row->externalId, 'expires_at' => $row->expiresAt, 'reason' => $row->reason, 'attempts' => $row->attempts], $this->external->forIps([$ip])),
@@ -93,6 +102,7 @@ final class IncidentEvidenceService
         foreach ($report['events'] as $event) $lines[] = ['event', $event['type'], $event['last_seen'], $event['severity'], $event['occurrences'], $event['title'], json_encode($event['metadata'], JSON_UNESCAPED_SLASHES) ?: ''];
         foreach ($report['blocks'] as $block) $lines[] = ['block', $block['status'], date(DATE_ATOM, (int) $block['created_at']), '', '', $block['reason'], json_encode($block, JSON_UNESCAPED_SLASHES) ?: ''];
         foreach ($report['sessions'] as $session) $lines[] = ['session', $session['status'], date(DATE_ATOM, (int) $session['last_activity_at']), '', '', 'Backend session', json_encode($session, JSON_UNESCAPED_SLASHES) ?: ''];
+        foreach ($report['distributed_campaigns'] ?? [] as $campaign) $lines[] = ['distributed_campaign', $campaign['type'], $campaign['last_seen'], '', $campaign['attempts'], 'Distributed attack campaign', json_encode($campaign, JSON_UNESCAPED_SLASHES) ?: ''];
         $out = '';
         foreach ($lines as $line) { $safe = array_map(static fn ($value): string => self::csvCell((string) $value), $line); $out .= implode(',', array_map(static fn (string $v): string => '"'.str_replace('"', '""', $v).'"', $safe))."\r\n"; }
         return $out;
@@ -110,7 +120,7 @@ final class IncidentEvidenceService
         $safe = static fn (mixed $value): string => htmlspecialchars(is_scalar($value) || null === $value ? (string) $value : (json_encode($value, JSON_UNESCAPED_SLASHES) ?: ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $html = '<!doctype html><meta charset="utf-8"><title>Contao Security Suite incident evidence</title><h1>Incident evidence</h1><p>Source '.$safe($report['source']['ip']).' · '.$safe($report['source']['from']).' – '.$safe($report['source']['to']).'</p><h2>Events</h2><table><tr><th>Time</th><th>Severity</th><th>Type</th><th>Occurrences</th><th>Title</th></tr>';
         foreach ($report['events'] as $event) $html .= '<tr><td>'.$safe($event['last_seen']).'</td><td>'.$safe($event['severity']).'</td><td>'.$safe($event['type']).'</td><td>'.$safe($event['occurrences']).'</td><td>'.$safe($event['title']).'</td></tr>';
-        return $html.'</table><h2>Reputation</h2><pre>'.$safe($report['reputation']).'</pre><h2>Protection actions</h2><pre>'.$safe(['blocks' => $report['blocks'], 'sessions' => $report['sessions'], 'external_enforcement' => $report['external_enforcement']]).'</pre>';
+        return $html.'</table><h2>Distributed campaigns</h2><pre>'.$safe($report['distributed_campaigns'] ?? []).'</pre><h2>Reputation</h2><pre>'.$safe($report['reputation']).'</pre><h2>Protection actions</h2><pre>'.$safe(['blocks' => $report['blocks'], 'sessions' => $report['sessions'], 'external_enforcement' => $report['external_enforcement']]).'</pre>';
     }
 
     private static function csvCell(string $value): string

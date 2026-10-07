@@ -36,7 +36,6 @@ final readonly class BackendAccount
         public ?\DateTimeImmutable $lastLogin,
         public ?\DateTimeImmutable $createdAt,
         public bool $passwordChangeRequested,
-        public bool $locked,
     ) {
     }
 

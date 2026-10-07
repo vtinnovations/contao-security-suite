@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Vtinnovations\ContaoSecuritySuite\Users;
 
+use Contao\StringUtil;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 
@@ -63,11 +64,7 @@ final class BackendGroupDirectory
      */
     private function values(mixed $serialized): array
     {
-        if (!\is_string($serialized) || '' === $serialized) {
-            return [];
-        }
-
-        $decoded = @unserialize($serialized, ['allowed_classes' => false]);
+        $decoded = StringUtil::deserialize($serialized, true);
 
         if (!\is_array($decoded)) {
             return [];

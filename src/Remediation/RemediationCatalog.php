@@ -57,8 +57,8 @@ final class RemediationCatalog
         // The guidance deep-links to the exact user / group.
         'authentication.backend_2fa' => [RemediationClass::Assisted, 'module:user', 'twoFactor'],
         'users.admin_hygiene' => [RemediationClass::Assisted, 'module:user', 'adminHygiene'],
-        'ssl_tls.certificate_health' => [RemediationClass::Manual, 'module:headers', 'tlsCertificate'],
-        'users.privileged_groups' => [RemediationClass::Assisted, 'module:user_group', 'privilegedGroups'],
+        'ssl_tls.certificate_health' => [RemediationClass::Manual, 'module:security_suite_headers', 'tlsCertificate'],
+        'users.privileged_groups' => [RemediationClass::Assisted, 'module:group', 'privilegedGroups'],
         // Contao's CSRF protection cannot be re-enabled from within the application when its token
         // manager is missing from the container — that is a bundle / infrastructure problem.
         'authentication.request_token' => [RemediationClass::Manual, null, 'requestToken'],
@@ -167,7 +167,7 @@ final class RemediationCatalog
     {
         return match ($this->assistModule($checkKey)) {
             'user' => 'openUsers',
-            'user_group' => 'openUserGroups',
+            'group' => 'openUserGroups',
             SecuritySuiteModule::Csp->value => 'openCsp',
             SecuritySuiteModule::Headers->value => 'openHeaders',
             SecuritySuiteModule::Files->value => 'openFiles',

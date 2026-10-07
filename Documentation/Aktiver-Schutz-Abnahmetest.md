@@ -32,6 +32,9 @@ Im Harness bestanden:
 - eine `.jpg.php`-Fixture wird mit sicherem 400 abgewiesen, bevor sie in die Anwendungsspeicherung
   gelangt;
 - die Free-Entitlement erzwingt Stage 2 nicht;
+- eine ausdrückliche manuelle IPv4-/IPv6-/CIDR-Sperre normale Frontend-Anfragen mit allgemeinem 403
+  abweist, auch wenn die automatische Erkennung aus ist; unbeteiligte Quellen bleiben erlaubt;
+- überlappende exakte und Netzwerk-Sperren wirksam bleiben, bis jeder abdeckende Datensatz aufgehoben ist;
 - Ereignis- und Quellenpersistenz bleiben aggregiert statt eine Zeile je Request zu erzeugen.
 
 ## Ohne Contao-Anwendung nicht möglich
@@ -50,12 +53,13 @@ ersetzen die nicht mögliche Live-Contao-Prüfung nicht.
 
 ## Behobener Laufzeitfehler
 
-Der Request-Harness zeigte, dass eine von Stage 2 erzeugte automatische Sperre bei späteren Nicht-
-Backend-Requests nicht durch den Stage-2-Listener geprüft wurde. Außerdem konnte die frühe Rückgabe
-für vertrauenswürdige Quellen den Vorrang einer manuellen Sperre umgehen. Stage 2 delegiert die
-Prüfung aktiver Sperren nun vor jeder Klassifizierung an den bestehenden `ProtectionGate`: Vertrauens-
-würdige Quellen umgehen automatische Sperren, eine ausdrückliche manuelle Sperre hat weiterhin Vorrang.
-Ein Regressionstest prüft die folgende 429-Antwort.
+Der bisherige Pfad für manuelle Sperren schützte nur den Backend-Listener; außerdem kehrte der Stage-2-
+Listener bei ausgeschalteter automatischer Erkennung vor der Prüfung stehender Sperren zurück. Eine
+manuell gesperrte Quelle konnte dadurch weiterhin einen normalen Frontend-Controller erreichen. Stage 2
+delegiert die Prüfung nun vor dem automatischen Schalter an den bestehenden `ProtectionGate`: Eine
+ausdrückliche manuelle Sperre erzeugt für Contao-/PHP-Anfragen ein allgemeines 403, während automatische
+Sperren ihr bestehendes 429-Verhalten und ihre Vertrauenslogik behalten. Der Backend-Listener weist
+Backend-Login-GET/POST weiterhin vor dem Authenticator ab.
 
 ## Sicherheitsbeobachtungen
 

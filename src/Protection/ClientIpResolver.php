@@ -32,7 +32,16 @@ final class ClientIpResolver
 {
     public function resolve(Request $request): ?string
     {
-        return self::canonicalise($request->getClientIp());
+        return $this->resolveDetails($request)->ip;
+    }
+
+    /** Resolve the source and describe only Symfony's trusted-proxy decision. */
+    public function resolveDetails(Request $request): ClientIpResolution
+    {
+        return new ClientIpResolution(
+            self::canonicalise($request->getClientIp()),
+            $request->isFromTrustedProxy() ? ClientIpResolution::TRUSTED_PROXY : ClientIpResolution::DIRECT,
+        );
     }
 
     /**

@@ -38,8 +38,11 @@ final class UserAccessOverviewTest extends TestCase
 
         self::assertTrue($view->available);
         self::assertSame(4, $view->inv('total'));
+        self::assertSame(3, $view->inv('active'));
+        self::assertSame(1, $view->inv('disabled'));
         self::assertSame(2, $view->inv('admins'));
         self::assertSame(1, $view->inv('adminsWithoutTwoFactor'));
+        self::assertSame(2, $view->inv('neverLoggedIn'));
 
         $reasons = array_map(static fn ($c): string => $c->reasonKey, $view->concerns);
         self::assertContains('admin_no_2fa', $reasons);
@@ -102,6 +105,71 @@ final class UserAccessOverviewTest extends TestCase
 
         self::assertCount(1, $view->accounts);
         self::assertSame('e2', $view->accounts[0]->username);
+    }
+
+    public function testContaoSchemaWithoutNonexistentLockedColumnStillEnumeratesUsers(): void
+    {
+        $connection = SqliteDatabase::create();
+        $columns = array_map(static fn ($column): string => $column->getName(), $connection->createSchemaManager()->listTableColumns('tl_user'));
+
+        self::assertNotContains('locked', $columns, 'The fixture follows Contao 5.7 tl_user and must not mask the regression.');
+
+        SqliteDatabase::addUser($connection, 'administrator', admin: true, twoFactor: true);
+        SqliteDatabase::addUser($connection, 'editor', admin: false, twoFactor: false);
+
+        $view = $this->overview($connection)->build(UserListCriteria::fromRequest([]));
+
+        self::assertTrue($view->available);
+        self::assertSame(2, $view->inv('total'));
+        self::assertSame(['administrator', 'editor'], array_map(static fn ($account): string => $account->username, $view->accounts));
+    }
+
+    public function testGroupsAndFiltersRemainUsableWithMultipleAndMissingRelations(): void
+    {
+        $connection = SqliteDatabase::create();
+        $editors = SqliteDatabase::addUserGroup($connection, 'Editors', ['modules' => ['article']]);
+        $accountAdmins = SqliteDatabase::addUserGroup($connection, 'Account admins', ['modules' => ['user', 'group']]);
+
+        SqliteDatabase::addUser($connection, 'admin', admin: true, twoFactor: true, groups: [$editors]);
+        SqliteDatabase::addUser($connection, 'editor', groups: [$editors, $accountAdmins], name: 'Editorial account');
+        SqliteDatabase::addUser($connection, 'orphaned', groups: [99999]);
+        SqliteDatabase::addUser($connection, 'disabled', disabled: true, groups: [$editors]);
+
+        $all = $this->overview($connection)->build(UserListCriteria::fromRequest(['sort' => 'username']));
+        $group = $this->overview($connection)->build(UserListCriteria::fromRequest(['group' => (string) $editors]));
+        $search = $this->overview($connection)->build(UserListCriteria::fromRequest(['q' => 'editorial']));
+        $disabled = $this->overview($connection)->build(UserListCriteria::fromRequest(['state' => 'disabled']));
+
+        self::assertSame(4, $all->inv('total'));
+        self::assertCount(2, $all->groups);
+        self::assertSame(4, $all->groups[0]->memberCount + $all->groups[1]->memberCount);
+        self::assertCount(3, $group->accounts);
+        self::assertSame('editor', $search->accounts[0]->username);
+        self::assertSame(['disabled'], array_map(static fn ($account): string => $account->username, $disabled->accounts));
+        self::assertArrayNotHasKey(99999, $all->groupNames);
+    }
+
+    public function testLastLoginSortKeepsNeverLoggedInAsUnknownAndStaleAdminIsFlagged(): void
+    {
+        $connection = SqliteDatabase::create();
+        $clock = new FrozenClock(new \DateTimeImmutable('2026-08-30 10:00:00'));
+        SqliteDatabase::addUser($connection, 'never', admin: true);
+        SqliteDatabase::addUser($connection, 'recent', admin: true, twoFactor: true, lastLogin: $clock->now()->modify('-1 day')->getTimestamp());
+        SqliteDatabase::addUser($connection, 'stale', admin: true, twoFactor: true, lastLogin: $clock->now()->modify('-181 days')->getTimestamp());
+
+        $overview = new UserAccessOverview(
+            new BackendAccountDirectory($connection, $clock),
+            new BackendGroupDirectory($connection),
+            new BackendUserStats($connection, $clock, false),
+            new SecurityEventRepository($connection, $clock),
+            $clock,
+        );
+        $view = $overview->build(UserListCriteria::fromRequest(['sort' => 'last_login']));
+
+        self::assertSame(['recent', 'stale', 'never'], array_map(static fn ($account): string => $account->username, $view->accounts));
+        self::assertSame(1, $view->inv('neverLoggedIn'));
+        self::assertSame(1, $view->inv('staleAdmins'));
+        self::assertNull($view->accounts[2]->lastLogin);
     }
 
     private function overview(\Doctrine\DBAL\Connection $connection): UserAccessOverview

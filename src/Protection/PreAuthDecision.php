@@ -27,23 +27,24 @@ final readonly class PreAuthDecision
         public int $retryAfter,
         public ?int $blockId,
         public bool $blocked,
+        public bool $manual,
     ) {
     }
 
     public static function allow(): self
     {
-        return new self(true, 0, null, false);
+        return new self(true, 0, null, false, false);
     }
 
     /** A standing block is in force — reject cheaply and register the hit. */
     public static function blockedBy(IpBlockRecord $block, int $now): self
     {
-        return new self(false, max(1, $block->remainingSeconds($now) ?: 900), $block->id, true);
+        return new self(false, max(1, $block->remainingSeconds($now) ?: 900), $block->id, true, $block->isManual());
     }
 
     /** A soft rate limit (protection on, automatic blocking off): reject only this request. */
     public static function rateLimited(int $retryAfter): self
     {
-        return new self(false, max(1, $retryAfter), null, false);
+        return new self(false, max(1, $retryAfter), null, false, false);
     }
 }

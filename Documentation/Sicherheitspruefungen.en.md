@@ -114,7 +114,7 @@ certificate-health check; this is not a complete cipher-suite or SSL Labs-style 
 | Check key | Detects | Severity | Remediation |
 | --------- | ------- | -------- | ----------- |
 | `users.admin_hygiene` | Administrator-account hygiene from real `tl_user` data: too many administrators, administrators not seen for months, disabled accounts still holding administrator status, administrator usernames repeatedly targeted by failed logins. Never overlaps the 2FA verdict. | up to medium | Assisted → deep link to each flagged account in Contao (`do=user`); no privilege is ever changed for you |
-| `users.privileged_groups` | Backend groups with broad administrative access (account management, system settings, template/theme editing) that have members. Wording: "review recommended". | up to medium | Assisted → deep link to each flagged group in Contao (`do=user_group`); no permission is ever removed for you |
+| `users.privileged_groups` | Backend groups with broad administrative access (account management, system settings, template/theme editing) that have members. Wording: "review recommended". | up to medium | Assisted → deep link to each flagged group in Contao (`do=group`); no permission is ever removed for you |
 | `users.inventory` | Reports the backend user inventory: total, active, disabled, administrators. Informational only. | informational | None |
 
 ### Monitoring

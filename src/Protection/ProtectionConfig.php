@@ -43,6 +43,13 @@ final readonly class ProtectionConfig
         public int $repeatBlockSeconds,
         public int $severeBlockSeconds,
         public array $trustedSources,
+        public bool $distributedEnabled = true,
+        public int $distributedWindowSeconds = 60,
+        public int $distributedAccountAttempts = 20,
+        public int $distributedSourceThreshold = 8,
+        public int $distributedSprayTargets = 12,
+        public int $distributedRouteThreshold = 20,
+        public int $distributedSiteThreshold = 100,
     ) {
     }
 
@@ -59,6 +66,31 @@ final readonly class ProtectionConfig
     public function effectiveSprayThreshold(): int
     {
         return $this->scaleDown($this->sprayThreshold, 3);
+    }
+
+    public function effectiveDistributedAccountAttempts(): int
+    {
+        return $this->scaleDown($this->distributedAccountAttempts, 3);
+    }
+
+    public function effectiveDistributedSourceThreshold(): int
+    {
+        return $this->scaleDown($this->distributedSourceThreshold, 2);
+    }
+
+    public function effectiveDistributedSprayTargets(): int
+    {
+        return $this->scaleDown($this->distributedSprayTargets, 3);
+    }
+
+    public function effectiveDistributedRouteThreshold(): int
+    {
+        return $this->scaleDown($this->distributedRouteThreshold, 3);
+    }
+
+    public function effectiveDistributedSiteThreshold(): int
+    {
+        return $this->scaleDown($this->distributedSiteThreshold, 10);
     }
 
     /**

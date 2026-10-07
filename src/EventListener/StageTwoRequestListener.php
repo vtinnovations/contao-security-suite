@@ -17,12 +17,17 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use Vtinnovations\ContaoSecuritySuite\Protection\StageTwoRequestProtection;
 
 /** Application-level boundary for selected hostile paths, actions and uploads. */
 final class StageTwoRequestListener
 {
-    public function __construct(private readonly StageTwoRequestProtection $protection, private readonly ?LoggerInterface $logger = null) {}
+    public function __construct(
+        private readonly StageTwoRequestProtection $protection,
+        private readonly ?LoggerInterface $logger = null,
+        private readonly ?TranslatorInterface $translator = null,
+    ) {}
 
     public function onKernelRequest(RequestEvent $event): void
     {
@@ -39,6 +44,7 @@ final class StageTwoRequestListener
             // Generic bodies do not confirm which signature matched or whether
             // a username/email exists. There is no redirect to the backend.
             $body = match (true) {
+                'manual_source_blocked' === $decision->reason => $this->translator?->trans('MSC.securitySuite.protection.accessDenied', [], 'contao_default') ?: 'Access denied.',
                 429 === $decision->status => 'Too many requests. Please try again later.',
                 'dangerous_upload_blocked' === $decision->reason => 'The uploaded file was rejected.',
                 default => 'Not found.',

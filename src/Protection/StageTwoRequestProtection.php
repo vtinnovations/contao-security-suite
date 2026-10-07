@@ -42,20 +42,27 @@ final class StageTwoRequestProtection
         private readonly EntitlementPolicy $entitlement,
         private readonly ?Security $security = null,
         private readonly ?SecurityNotificationService $notifications = null,
+        private readonly ?DistributedAttackDetector $distributed = null,
+        private readonly ?ClientIpResolver $clientIp = null,
     ) {}
 
     public function evaluate(Request $request): RequestDecision
     {
-        if (!$this->entitlement->isPro() || !(bool) $this->settings->get(SettingSchema::PROTECTION_ENABLED)) { return RequestDecision::allow(); }
-        $ip = ClientIpResolver::canonicalise($request->getClientIp());
+        $ip = ($this->clientIp ?? new ClientIpResolver())->resolve($request);
         if (null === $ip) { return RequestDecision::allow(); }
 
-        // Stage 2 shares Stage 1's standing-block authority. This is important
-        // for a block created by a path probe or frontend-abuse sequence: the
-        // next request must be rejected before another classifier runs. The
-        // gate deliberately lets trusted sources bypass automatic blocks while
-        // retaining manual-block precedence.
+        // An explicit administrator block is application-global. Check it before
+        // the automatic Stage-2 switch so it also holds while detection is off.
+        // Automatic standing blocks continue through the existing Stage-2 scope.
         $standing = $this->gate->standingBlockDecision($ip);
+        if (!$standing->allowed && $standing->manual) {
+            return RequestDecision::reject('manual_source_blocked', 0, 403, ['blockId' => $standing->blockId]);
+        }
+
+        if (!$this->entitlement->isPro() || !(bool) $this->settings->get(SettingSchema::PROTECTION_ENABLED)) { return RequestDecision::allow(); }
+
+        // Stage 2 shares Stage 1's standing-block authority for automatic
+        // blocks too. The gate deliberately lets trusted sources bypass them.
         if (!$standing->allowed) {
             return RequestDecision::throttle('standing_block', 100, $standing->retryAfter, ['blockId' => $standing->blockId]);
         }
@@ -64,6 +71,10 @@ final class StageTwoRequestProtection
         $path = $request->getPathInfo();
         $signature = $this->probes->match($path);
         if (null !== $signature) {
+            $distributed = $this->distributed?->observeRoute($ip, $signature);
+            if (null !== $distributed && $distributed->isActive()) {
+                return RequestDecision::reject('distributed_route_attack', 100, 404, ['campaign' => $distributed->type]);
+            }
             $profile = $this->reputation->observe($ip, 'path_probe', ReputationScorer::PATH_PROBE + ('dotenv' === $signature ? 3 : 0), 'Suspicious path probe: '.$signature, null, $signature);
             $this->events->recordProtectionEvent(EventType::MaliciousPathProbe, Severity::Warning, $ip, null, 'Malicious path probe observed', ['signature' => $signature, 'path' => mb_substr($path, 0, 160)]);
             if (null !== $profile && (new ReputationScorer())->highConfidence($profile, $this->gate->attackModeActive())) {
@@ -85,6 +96,10 @@ final class StageTwoRequestProtection
             $cfg = $this->requestConfig();
             $limit = $cfg[$action] ?? 0;
             if ($limit > 0) {
+                $distributed = $this->distributed?->observeRoute($ip, $action);
+                if (null !== $distributed && $distributed->isActive()) {
+                    return RequestDecision::throttle('distributed_route_attack', 100, $cfg['block'] * 60, ['campaign' => $distributed->type]);
+                }
                 $hits = $this->windows->hit($ip, $action, $cfg['window']);
                 if ($hits > $limit) {
                     $profile = $this->reputation->observe($ip, 'frontend_abuse', ReputationScorer::FRONTEND_ABUSE, 'Frontend rate limit exceeded: '.$action);

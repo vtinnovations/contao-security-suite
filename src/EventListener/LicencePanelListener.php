@@ -239,7 +239,7 @@ class LicencePanelListener
                 break;
 
             case EditionRegistrar::STORE_FAILED:
-                Message::addError($this->label($labels, 'secsuite_lic_msg_store_failed', 'The licence was verified but could not be saved. Check that var/file_inspector/ is writable.'));
+                Message::addError($this->label($labels, 'secsuite_lic_msg_store_failed', 'The licence was verified but could not be saved. Check that var/contao_security_suite/ is writable.'));
                 break;
 
             default:

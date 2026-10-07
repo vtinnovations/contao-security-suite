@@ -13,16 +13,20 @@ declare(strict_types=1);
 
 namespace Vtinnovations\ContaoSecuritySuite\Users;
 
+use Contao\StringUtil;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Vtinnovations\ContaoSecuritySuite\Clock\Clock;
 
 /**
- * Reads the full backend-account inventory from tl_user for the Users & Access
- * audit. Non-sensitive columns only; fails safe to an empty list.
+ * Reads the full backend-account inventory from Contao's tl_user table for the
+ * Users & Access audit. Non-sensitive Contao columns only; fails safe to an
+ * unavailable inventory.
  */
 final class BackendAccountDirectory
 {
+    private bool $lastReadAvailable = true;
+
     public function __construct(
         private readonly Connection $connection,
         private readonly Clock $clock,
@@ -38,14 +42,17 @@ final class BackendAccountDirectory
         try {
             $rows = $this->connection->fetchAllAssociative(
                 'SELECT id, username, name, admin, disable, useTwoFactor, start, stop, inherit, groups,
-                        lastLogin, currentLogin, dateAdded, pwChange, locked
+                        lastLogin, dateAdded, pwChange
                  FROM tl_user ORDER BY username',
             );
         } catch (\Throwable $e) {
+            $this->lastReadAvailable = false;
             $this->logger?->warning('Security Suite could not read the backend account directory.', ['message' => $e->getMessage()]);
 
             return [];
         }
+
+        $this->lastReadAvailable = true;
 
         $now = $this->clock->now()->getTimestamp();
 
@@ -63,9 +70,18 @@ final class BackendAccountDirectory
                 lastLogin: $this->timestamp($row['lastLogin'] ?? null),
                 createdAt: $this->timestamp($row['dateAdded'] ?? null),
                 passwordChangeRequested: (bool) ($row['pwChange'] ?? false),
-                locked: is_numeric($row['locked'] ?? null) && (int) $row['locked'] > $now,
             );
         }, $rows);
+    }
+
+    /**
+     * Distinguishes a genuinely empty tl_user table from a read failure.
+     * Contao installations can legitimately have no backend accounts during
+     * setup, so callers must not infer availability from accounts() alone.
+     */
+    public function lastReadAvailable(): bool
+    {
+        return $this->lastReadAvailable;
     }
 
     /**
@@ -73,11 +89,7 @@ final class BackendAccountDirectory
      */
     private function ids(mixed $serialized): array
     {
-        if (!\is_string($serialized) || '' === $serialized) {
-            return [];
-        }
-
-        $decoded = @unserialize($serialized, ['allowed_classes' => false]);
+        $decoded = StringUtil::deserialize($serialized, true);
 
         if (!\is_array($decoded)) {
             return [];

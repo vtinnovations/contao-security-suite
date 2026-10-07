@@ -15,6 +15,7 @@ namespace Vtinnovations\ContaoSecuritySuite\Tests\Remediation;
 
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Vtinnovations\ContaoSecuritySuite\Check\Checks\SuiteHardeningCheck;
 use Vtinnovations\ContaoSecuritySuite\Enum\CheckOutcome;
 use Vtinnovations\ContaoSecuritySuite\Enum\FindingStatus;
@@ -144,7 +145,12 @@ final class SettingsAndUsersRemediationTest extends TestCase
             $this->clock,
         );
 
-        return new UserGuidance($directory, $overview);
+        $router = $this->createMock(UrlGeneratorInterface::class);
+        $router->method('generate')->willReturnCallback(static function (string $route, array $parameters): string {
+            return '/contao?'.http_build_query($parameters);
+        });
+
+        return new UserGuidance($directory, $overview, $router);
     }
 
     public function testTwoFactorStaysHumanRequiredButDeepLinksToEveryAffectedAdministrator(): void
@@ -176,5 +182,15 @@ final class SettingsAndUsersRemediationTest extends TestCase
         self::assertSame('reviewPermissions', $guidance->assistLabelKey);
         self::assertContains('/contao?do=user&act=edit&id='.$ghost, array_map(static fn (array $l): string => $l['url'], $guidance->links));
         self::assertStringContainsString('never removes', (string) $guidance->reason);
+    }
+
+    public function testPrivilegedGroupGuidanceLinksToTheExactContaoGroup(): void
+    {
+        $groupId = SqliteDatabase::addUserGroup($this->connection, 'Account managers', ['modules' => ['user', 'group']]);
+        SqliteDatabase::addUser($this->connection, 'editor', groups: [$groupId]);
+
+        $guidance = $this->userGuidance()->guide($this->finding('users.privileged_groups'));
+
+        self::assertContains('/contao?do=group&act=edit&id='.$groupId, array_map(static fn (array $l): string => $l['url'], $guidance->links));
     }
 }

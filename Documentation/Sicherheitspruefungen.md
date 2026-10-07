@@ -116,7 +116,7 @@ Zertifikatsprüfung; dies ist kein vollständiger Cipher-Suite- oder SSL-Labs-Sc
 | Prüfschlüssel | Erkennt | Schweregrad | Behebung |
 | ------------- | ------- | ----------- | -------- |
 | `users.admin_hygiene` | Administrator-Konten-Hygiene aus echten `tl_user`-Daten: zu viele Administratoren, monatelang nicht gesehene Administratoren, deaktivierte Konten mit Administratorstatus, wiederholt per Fehlanmeldung angegriffene Administrator-Benutzernamen. Überschneidet sich nie mit dem 2FA-Verdikt. | bis mittel | Assisted → Direktlink zu jedem markierten Konto in Contao (`do=user`); es wird nie ein Privileg für Sie geändert |
-| `users.privileged_groups` | Backend-Gruppen mit breitem administrativem Zugriff (Kontoverwaltung, Systemeinstellungen, Template-/Theme-Bearbeitung), die Mitglieder haben. Formulierung: „Prüfung empfohlen". | bis mittel | Assisted → Direktlink zu jeder markierten Gruppe in Contao (`do=user_group`); es wird nie eine Berechtigung für Sie entfernt |
+| `users.privileged_groups` | Backend-Gruppen mit breitem administrativem Zugriff (Kontoverwaltung, Systemeinstellungen, Template-/Theme-Bearbeitung), die Mitglieder haben. Formulierung: „Prüfung empfohlen". | bis mittel | Assisted → Direktlink zu jeder markierten Gruppe in Contao (`do=group`); es wird nie eine Berechtigung für Sie entfernt |
 | `users.inventory` | Meldet das Backend-Benutzerinventar: gesamt, aktiv, deaktiviert, Administratoren. Rein informativ. | informativ | None |
 
 ### Überwachung

@@ -57,6 +57,7 @@ final class LicenceSurfaceCoverageTest extends TestCase
         'StageTwoRequestListener' => 'pro',            // StageTwoRequestProtection short-circuits unless Pro
         'AdaptiveChallengeListener' => 'pro',          // AdaptiveChallengeService::available()
         'BackendLoginProtectionListener' => 'pro',     // ProtectionGate::enforcesBlocks()
+        'ManualSourceBlockListener' => 'pro',          // ProtectionGate::manualBlockFor() → enforcesBlocks()
         'BackendSessionSecurityListener' => 'pro',     // ProtectionGate::proLicensed()
         'SecurityHeaderResponseListener' => 'pro',     // EntitlementPolicy::isPro()
         'PhpVersionHeaderListener' => 'pro',

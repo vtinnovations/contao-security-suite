@@ -34,13 +34,13 @@ final class IpMatcher
     public function matches(string $ip, string $pattern): bool
     {
         $ip = ClientIpResolver::canonicalise($ip);
-        $pattern = trim($pattern);
+        $pattern = $this->canonicalise($pattern);
 
-        if (null === $ip || '' === $pattern) {
+        if (null === $ip || null === $pattern) {
             return false;
         }
 
-        if (!str_contains($pattern, '/')) {
+        if (!$this->isNetwork($pattern)) {
             return $ip === ClientIpResolver::canonicalise($pattern);
         }
 
@@ -70,6 +70,55 @@ final class IpMatcher
     public function isValid(string $value): bool
     {
         return SettingDefinition::isValidIpOrCidr(trim($value));
+    }
+
+    /**
+     * Return the canonical representation used for persistence and matching.
+     * Network host bits are cleared so equivalent ranges cannot create separate
+     * records (203.0.113.10/24 becomes 203.0.113.0/24).
+     */
+    public function canonicalise(string $value): ?string
+    {
+        $value = trim($value);
+
+        if (!$this->isValid($value)) {
+            return null;
+        }
+
+        if (!$this->isNetwork($value)) {
+            return ClientIpResolver::canonicalise($value);
+        }
+
+        [$address, $prefix] = explode('/', $value, 2);
+        $address = ClientIpResolver::canonicalise($address);
+
+        if (null === $address) {
+            return null;
+        }
+
+        $packed = @inet_pton($address);
+
+        if (false === $packed) {
+            return null;
+        }
+
+        $prefix = (int) $prefix;
+        $bytes = \strlen($packed);
+        $fullBytes = intdiv($prefix, 8);
+        $remainingBits = $prefix % 8;
+
+        for ($i = $fullBytes + ($remainingBits > 0 ? 1 : 0); $i < $bytes; ++$i) {
+            $packed[$i] = "\0";
+        }
+
+        if ($remainingBits > 0 && $fullBytes < $bytes) {
+            $mask = (0xFF << (8 - $remainingBits)) & 0xFF;
+            $packed[$fullBytes] = \chr(\ord($packed[$fullBytes]) & $mask);
+        }
+
+        $network = @inet_ntop($packed);
+
+        return false === $network ? null : strtolower($network).'/'.$prefix;
     }
 
     public function isNetwork(string $value): bool

@@ -34,6 +34,7 @@ use Vtinnovations\ContaoSecuritySuite\Persistence\SecurityEventRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\ClientIpResolver;
 use Vtinnovations\ContaoSecuritySuite\Protection\IpBlockRepository;
 use Vtinnovations\ContaoSecuritySuite\Protection\IpMatcher;
+use Vtinnovations\ContaoSecuritySuite\Protection\ManualBlockInputParser;
 use Vtinnovations\ContaoSecuritySuite\Protection\SecurityNotificationService;
 use Vtinnovations\ContaoSecuritySuite\Protection\BackendLockdownService;
 use Vtinnovations\ContaoSecuritySuite\Protection\BackendSessionRepository;
@@ -49,8 +50,7 @@ use Vtinnovations\ContaoSecuritySuite\Settings\SettingSchema;
  * Guards, in order (#42): POST only + `{action}` whitelisted (route), backend
  * scope + Contao's automatic token check, an explicit token re-check, a Pro
  * entitlement check, the "access the Login Security module" permission, and
- * strict server-side IP / CIDR validation. A network (CIDR) block additionally
- * requires an explicit `confirm_network` flag (#21). Never reachable via GET.
+ * strict server-side IP / CIDR validation. Never reachable via GET.
  */
 final class ProtectionController
 {
@@ -73,6 +73,8 @@ final class ProtectionController
         private readonly ?LoggerInterface $logger = null,
         private readonly \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText $text = new \Vtinnovations\ContaoSecuritySuite\Remediation\RemediationText(),
         private readonly ?SecurityNotificationService $notifications = null,
+        private readonly ?ManualBlockInputParser $manualBlockInputs = null,
+        private readonly ?ClientIpResolver $clientIp = null,
     ) {
     }
 
@@ -84,6 +86,7 @@ final class ProtectionController
         try {
             match ($action) {
                 'block' => $this->block($request, $actor),
+                'block-current' => $this->blockCurrent($request, $actor),
                 'unblock' => $this->unblock($request, $actor),
                 'trust' => $this->trust($request, $actor),
                 'untrust' => $this->untrust($request, $actor),
@@ -109,57 +112,124 @@ final class ProtectionController
 
     private function block(Request $request, string $actor): void
     {
-        $target = $this->normaliseTarget((string) $request->request->get('target'));
+        $raw = $request->request->get('target');
 
-        if (null === $target) {
+        if (!\is_string($raw)) {
             Message::addError($this->text->t('prot.invalidBlock'));
 
             return;
         }
 
-        if ($this->matcher->isNetwork($target) && '1' !== (string) $request->request->get('confirm_network')) {
-            Message::addError($this->text->t('prot.networkConfirm'));
+        $parsed = ($this->manualBlockInputs ?? new ManualBlockInputParser($this->matcher))->parse($raw);
+
+        if ([] !== $parsed->invalidLines) {
+            $details = array_map(
+                fn (array $line): string => match ($line['reason'] ?? null) {
+                    'wildcard_global' => $this->text->t('prot.invalidWildcardGlobal', [$line['number'], $line['value']]),
+                    'wildcard_pattern' => $this->text->t('prot.invalidWildcardLine', [$line['number'], $line['value']]),
+                    default => $this->text->t('prot.invalidBlockLine', [$line['number'], $line['value']]),
+                },
+                $parsed->invalidLines,
+            );
+            Message::addError($this->text->t('prot.invalidBlockLines', [\count($details), implode("\n", $details)]));
+
+            return;
+        }
+
+        if ([] === $parsed->targets) {
+            Message::addError($this->text->t('prot.invalidBlock'));
 
             return;
         }
 
         // Precedence: a trusted source bypasses AUTOMATIC protection, an explicit manual block always
         // wins. Contradictory state must be deliberate, so blocking a trusted source needs a confirmation.
-        if ($this->targetIsTrusted($target) && '1' !== (string) $request->request->get('confirm_trusted')) {
-            Message::addError($this->text->t('prot.trustedBlockConfirm', [$target]));
+        $trustedTarget = null;
+        foreach ($parsed->targets as $target) {
+            if ($this->targetIsTrusted($target)) {
+                $trustedTarget = $target;
+                break;
+            }
+        }
+
+        if (null !== $trustedTarget && '1' !== (string) $request->request->get('confirm_trusted')) {
+            Message::addError($this->text->t('prot.trustedBlockConfirm', [$trustedTarget]));
+
+            return;
+        }
+
+        $currentIp = ($this->clientIp ?? new ClientIpResolver())->resolve($request);
+        $selfBlock = null !== $currentIp && array_reduce(
+            $parsed->targets,
+            fn (bool $matches, string $target): bool => $matches || $this->matcher->matches($currentIp, $target),
+            false,
+        );
+
+        if ($selfBlock && '1' !== (string) $request->request->get('confirm_self_block')) {
+            Message::addError($this->text->t('prot.selfBlockConfirm'));
 
             return;
         }
 
         $duration = $this->durationSeconds((string) $request->request->get('duration'));
-        $outcome = $this->blocks->manualBlock(
-            $target,
-            'Manually blocked by '.$actor,
-            $actor,
-            $duration,
-        );
+        $blocked = 0;
+        $alreadyBlocked = $parsed->duplicateCount;
 
-        if (null === $outcome) {
-            Message::addError($this->text->t('prot.blockNotStored'));
+        foreach ($parsed->targets as $target) {
+            $outcome = $this->blocks->manualBlock(
+                $target,
+                'Manually blocked by '.$actor,
+                $actor,
+                $duration,
+            );
+
+            if (null === $outcome) {
+                Message::addError($this->text->t('prot.blockNotStored'));
+
+                return;
+            }
+
+            $outcome->created ? ++$blocked : ++$alreadyBlocked;
+            $this->events->recordEvent(
+                EventType::SourceManualBlocked,
+                Severity::Warning,
+                'info',
+                'active_protection',
+                \sprintf('Source manually blocked by %s: %s', $actor, $target),
+                array_filter([
+                    'target' => $target,
+                    'actor' => $actor,
+                    'network' => $this->matcher->isNetwork($target) ? '1' : '0',
+                    'durationMinutes' => $duration > 0 ? (string) (int) round($duration / 60) : 'permanent',
+                ]),
+            );
+        }
+
+        Message::addConfirmation(
+            1 === \count($parsed->targets) && 0 === $parsed->duplicateCount
+                ? ($blocked > 0 ? $this->text->t('prot.blocked', [$parsed->targets[0]]) : $this->text->t('prot.blockAlready', [$parsed->targets[0]]))
+                : $this->text->t('prot.blockedMany', [$blocked, $alreadyBlocked]),
+        );
+    }
+
+    /**
+     * Blocks the exact address enforcement currently resolves for THIS request — taken from the
+     * shared resolver on the server, never from the form — and hands it to the ordinary block path,
+     * so the self-block and trusted-source confirmations still apply.
+     */
+    private function blockCurrent(Request $request, string $actor): void
+    {
+        $ip = ($this->clientIp ?? new ClientIpResolver())->resolve($request);
+
+        if (null === $ip) {
+            Message::addError($this->text->t('prot.currentSourceUnavailable'));
 
             return;
         }
 
-        $this->events->recordEvent(
-            EventType::SourceManualBlocked,
-            Severity::Warning,
-            'info',
-            'active_protection',
-            \sprintf('Source manually blocked by %s: %s', $actor, $target),
-            array_filter([
-                'target' => $target,
-                'actor' => $actor,
-                'network' => $this->matcher->isNetwork($target) ? '1' : '0',
-                'durationMinutes' => $duration > 0 ? (string) (int) round($duration / 60) : 'permanent',
-            ]),
-        );
+        $request->request->set('target', $ip);
 
-        Message::addConfirmation($this->text->t('prot.blocked', [$target]));
+        $this->block($request, $actor);
     }
 
     private function unblock(Request $request, string $actor): void
@@ -413,17 +483,7 @@ final class ProtectionController
 
     private function normaliseTarget(string $raw): ?string
     {
-        $raw = trim($raw);
-
-        if ('' === $raw || !$this->matcher->isValid($raw)) {
-            return null;
-        }
-
-        if (str_contains($raw, '/')) {
-            return $raw;
-        }
-
-        return ClientIpResolver::canonicalise($raw);
+        return $this->matcher->canonicalise($raw);
     }
 
     private function durationSeconds(string $choice): int

@@ -65,4 +65,12 @@ final class IpMatcherTest extends TestCase
         self::assertTrue($this->matcher->isNetwork('203.0.113.0/24'));
         self::assertFalse($this->matcher->isNetwork('203.0.113.10'));
     }
+
+    public function testNetworksAreCanonicalisedBeforePersistenceAndMatching(): void
+    {
+        self::assertSame('203.0.113.0/24', $this->matcher->canonicalise('203.0.113.10/24'));
+        self::assertSame('2001:db8:1234::/48', $this->matcher->canonicalise('2001:db8:1234:abcd::/48'));
+        self::assertTrue($this->matcher->matches('203.0.113.210', '203.0.113.10/24'));
+        self::assertFalse($this->matcher->matches('203.0.114.10', '203.0.113.10/24'));
+    }
 }

@@ -69,7 +69,7 @@ services:
             # V&T.ONE licensing: value objects, the product-identity holder and the thrown exception.
             - '../../Edition/{EditionProfile.php,EditionState.php,EntitlementDeniedException.php}'
             # Active Protection: value objects / immutable results.
-            - '../../Protection/{ProtectionConfig.php,ProtectionView.php,PreAuthDecision.php,IpBlockRecord.php,BlockOutcome.php,RequestDecision.php,ChallengePresentation.php,ChallengeVerification.php,SourceReputation.php,BackendSessionRecord.php,BackendLockdownState.php,ExternalActionResult.php,ExternalEnforcementRecord.php,ThreatIntelligenceResult.php,ThreatIntelligenceRecord.php}'
+            - '../../Protection/{ProtectionConfig.php,ProtectionView.php,PreAuthDecision.php,IpBlockRecord.php,BlockOutcome.php,RequestDecision.php,ManualBlockInputResult.php,ChallengePresentation.php,ChallengeVerification.php,SourceReputation.php,BackendSessionRecord.php,BackendLockdownState.php,ExternalActionResult.php,ExternalEnforcementRecord.php,ThreatIntelligenceResult.php,ThreatIntelligenceRecord.php,DistributedAttackAssessment.php,DistributedAttackCampaign.php,ClientIpResolution.php,ClientIpDiagnostic.php}'
 
     # Shared time source. Tests pin the moment through this port.
     Vtinnovations\ContaoSecuritySuite\Clock\Clock:
@@ -270,6 +270,15 @@ services:
     # with 429 + Retry-After before Contao's authenticator does any work; and
     # after BackendLoginListener (priority 0) on a failure so the recorded attempt
     # is counted before escalation.
+    # The global MANUAL-block enforcement point. Priority 250 puts it ahead of routing (32), the
+    # session (128) and the firewall (8): a manually blocked source gets a bare 403 on every main
+    # request — frontend, backend login, authenticated backend — before anything else runs.
+    Vtinnovations\ContaoSecuritySuite\EventListener\ManualSourceBlockListener:
+        arguments:
+            $translator: '@translator'
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onKernelRequest, priority: 250 }
+
     Vtinnovations\ContaoSecuritySuite\EventListener\BackendLoginProtectionListener:
         arguments:
             $scopeMatcher: '@contao.routing.scope_matcher'

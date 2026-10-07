@@ -51,6 +51,7 @@ final class ProtectionGate
         private readonly ?ExternalEnforcementService $external = null,
         private readonly ?ThreatIntelligenceService $intelligence = null,
         private readonly ?Fail2banSignalWriter $signals = null,
+        private readonly ?DistributedAttackDetector $distributed = null,
     ) {
     }
 
@@ -118,6 +119,31 @@ final class ProtectionGate
     }
 
     /**
+     * The effective licence state and whether blocks are enforced, taken from the very entitlement
+     * {@see enforcesBlocks()} consults — the administrator diagnostic must not approximate it.
+     *
+     * @return array{state: string, enforcing: bool, reason: ?string} state is unlicensed|free|pro;
+     *                                                                 reason is a safe category code
+     */
+    public function enforcementStatus(): array
+    {
+        try {
+            $state = $this->entitlement->state();
+        } catch (\Throwable) {
+            return ['state' => 'unlicensed', 'enforcing' => false, 'reason' => 'unavailable'];
+        }
+
+        $label = !$state->valid ? 'unlicensed' : ($state->isPaid() ? 'pro' : 'free');
+        $enforcing = $this->enforcesBlocks();
+
+        return [
+            'state' => $label,
+            'enforcing' => $enforcing,
+            'reason' => $enforcing ? null : (!$state->valid ? ($state->reason ?: 'invalid') : 'not_pro'),
+        ];
+    }
+
+    /**
      * The one canonical standing-block lookup, used for EVERY backend request (login form GET,
      * login POST, password / 2FA / confirm endpoints, the backend itself) — manual and automatic
      * blocks, exact IPv4/IPv6 and CIDR networks alike.
@@ -129,17 +155,9 @@ final class ProtectionGate
     public function standingBlockDecision(?string $ip): PreAuthDecision
     {
         try {
-            if (!$this->enforcesBlocks() || null === $ip) {
-                return PreAuthDecision::allow();
-            }
-
-            $standing = $this->blocks->enforcedBlockFor($ip);
+            $standing = $this->standingBlockFor($ip);
 
             if (null === $standing) {
-                return PreAuthDecision::allow();
-            }
-
-            if (!$standing->isManual() && $this->isTrusted($ip)) {
                 return PreAuthDecision::allow();
             }
 
@@ -154,10 +172,55 @@ final class ProtectionGate
     }
 
     /**
+     * The standing block that would reject this source, or null. Read-only: no hit is recorded.
+     * {@see standingBlockDecision()} and the Active Protection diagnostic both go through here, so
+     * what the administrator is shown is exactly what enforcement decides.
+     */
+    public function standingBlockFor(?string $ip): ?IpBlockRecord
+    {
+        if (!$this->enforcesBlocks() || null === $ip) {
+            return null;
+        }
+
+        $standing = $this->blocks->enforcedBlockFor($ip);
+
+        if (null === $standing || (!$standing->isManual() && $this->isTrusted($ip))) {
+            return null;
+        }
+
+        return $standing;
+    }
+
+    /**
+     * Global manual-block enforcement for every main request, frontend and backend alike. Only an
+     * explicit administrator block counts here — automatic blocks keep their own scoped handling —
+     * and nothing else is consulted: not the automatic-detection switch, Attack Mode, reputation,
+     * trust or the visitor's authentication. A rejected request is counted on the block.
+     */
+    public function manualBlockFor(?string $ip): ?IpBlockRecord
+    {
+        try {
+            $standing = $this->standingBlockFor($ip);
+
+            if (null === $standing || !$standing->isManual()) {
+                return null;
+            }
+
+            $this->blocks->registerRejectedHit($standing->id);
+
+            return $standing;
+        } catch (\Throwable $e) {
+            $this->logger?->warning('Security Suite manual-block check failed; request allowed.', ['message' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
      * The pre-authentication decision for a backend-login POST (#11): the standing block first,
      * then — only while automatic detection is on — a single bounded count query.
      */
-    public function preAuthDecision(?string $ip): PreAuthDecision
+    public function preAuthDecision(?string $ip, ?string $username = null): PreAuthDecision
     {
         try {
             $standingDecision = $this->standingBlockDecision($ip);
@@ -173,6 +236,10 @@ final class ProtectionGate
             $now = $this->clock->now()->getTimestamp();
 
             $config = $this->config();
+            $targetAttack = $this->distributed?->targetThrottle($ip, $username);
+            if (null !== $targetAttack && $targetAttack->isActive()) {
+                return PreAuthDecision::rateLimited(300);
+            }
             $breach = $this->detectBreach($ip, null, $config);
 
             if (null === $breach) {
@@ -222,6 +289,9 @@ final class ProtectionGate
             }
 
             $config = $this->config();
+            // This is deliberately a temporary target throttle, never an account lock.
+            // Per-source rules below remain responsible for ordinary individual attacks.
+            $this->distributed?->observeLoginFailure($ip, $username);
 
             if (!$config->autoBlock) {
                 return null;

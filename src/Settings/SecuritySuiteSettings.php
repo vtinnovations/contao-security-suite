@@ -348,6 +348,13 @@ final class SecuritySuiteSettings
             repeatBlockSeconds: (int) $this->get(SettingSchema::PROTECTION_BLOCK_REPEAT_MINUTES) * 60,
             severeBlockSeconds: (int) $this->get(SettingSchema::PROTECTION_BLOCK_SEVERE_MINUTES) * 60,
             trustedSources: array_values(array_filter(array_map('strval', (array) $this->get(SettingSchema::PROTECTION_TRUSTED_SOURCES)))),
+            distributedEnabled: (bool) $this->get(SettingSchema::PROTECTION_DISTRIBUTED_ENABLED),
+            distributedWindowSeconds: max(10, min(3600, (int) $this->get(SettingSchema::PROTECTION_DISTRIBUTED_WINDOW_SECONDS))),
+            distributedAccountAttempts: (int) $this->get(SettingSchema::PROTECTION_DISTRIBUTED_ACCOUNT_ATTEMPTS),
+            distributedSourceThreshold: (int) $this->get(SettingSchema::PROTECTION_DISTRIBUTED_SOURCE_THRESHOLD),
+            distributedSprayTargets: (int) $this->get(SettingSchema::PROTECTION_DISTRIBUTED_SPRAY_TARGETS),
+            distributedRouteThreshold: (int) $this->get(SettingSchema::PROTECTION_DISTRIBUTED_ROUTE_THRESHOLD),
+            distributedSiteThreshold: (int) $this->get(SettingSchema::PROTECTION_DISTRIBUTED_SITE_THRESHOLD),
         );
     }
 

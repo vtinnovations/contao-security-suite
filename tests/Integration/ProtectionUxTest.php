@@ -103,14 +103,19 @@ final class ProtectionUxTest extends TestCase
         $routes = $this->file('src/Resources/config/routes.yaml');
         self::assertStringContainsString('contao_security_suite_protection_action', $routes);
         self::assertMatchesRegularExpression('/protection_action.*?methods:\s*\[POST\]/s', $routes);
-        self::assertStringContainsString("action: 'block|unblock|trust|untrust|attack-mode|backend-lockdown", $routes);
+        self::assertStringContainsString("action: 'block|block-current|unblock|trust|untrust|attack-mode|backend-lockdown", $routes);
 
         $ctrl = $this->file('src/Controller/Backend/ProtectionController.php');
         self::assertStringContainsString('isTokenValid', $ctrl);
         self::assertStringContainsString('$this->entitlement->isPro()', $ctrl);
         self::assertStringContainsString('USER_CAN_ACCESS_MODULE', $ctrl);
-        self::assertStringContainsString('$this->matcher->isValid', $ctrl);
-        self::assertStringContainsString("confirm_network", $ctrl, 'a CIDR block needs explicit confirmation (#21)');
+        self::assertStringContainsString('ManualBlockInputParser', $ctrl);
+        self::assertStringNotContainsString('confirm_network', $ctrl, 'CIDR is determined from each submitted line');
+
+        $twig = $this->file('contao/templates/security_suite/_protection.html.twig');
+        self::assertStringContainsString('<textarea', $twig);
+        self::assertStringNotContainsString('name="confirm_network"', $twig);
+        self::assertStringContainsString('confirm_self_block', $twig);
     }
 
     public function testProtectionIsPurelyApplicationLevelInItsWording(): void
@@ -144,6 +149,28 @@ final class ProtectionUxTest extends TestCase
         sort($de);
         self::assertSame($en, $de, 'the German backend must not fall through to an English protection label');
         self::assertNotEmpty($en);
+    }
+
+    public function testCurrentSourceDiagnosticUsesTheCanonicalResolutionAndUnblockDialogCanBeReused(): void
+    {
+        $resolver = $this->file('src/Protection/ClientIpResolver.php');
+        $overview = $this->file('src/Protection/ProtectionOverview.php');
+        $stageTwo = $this->file('src/Protection/StageTwoRequestProtection.php');
+        $backend = $this->file('src/EventListener/BackendLoginProtectionListener.php');
+        $twig = $this->file('contao/templates/security_suite/_protection.html.twig');
+        $js = $this->file('public/js/security-suite.js');
+
+        self::assertStringContainsString('resolveDetails', $resolver);
+        self::assertStringContainsString('resolveDetails($request)', $overview);
+        self::assertStringContainsString('resolve($request)', $stageTwo);
+        self::assertStringContainsString('resolve($request)', $backend);
+        self::assertStringContainsString('diagEnforcement', $twig);
+        self::assertStringContainsString('dg.enforcementIp', $twig);
+        self::assertStringContainsString("action: 'block-current'", $twig);
+        self::assertStringContainsString('inspect($request)', $overview);
+        self::assertStringContainsString('newConfirm.disabled = false', $js);
+        self::assertStringContainsString("action: 'unblock'", $twig);
+        self::assertStringContainsString('name="REQUEST_TOKEN"', $twig);
     }
 
     public function testTheNewProtectionSettingsExistInBothLocalesAndAreConsumed(): void

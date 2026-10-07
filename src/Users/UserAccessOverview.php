@@ -49,7 +49,7 @@ final class UserAccessOverview
         $snapshot = $this->stats->snapshot();
         $dormantCutoff = $this->clock->now()->modify('-'.self::DORMANT_ADMIN_DAYS.' days');
 
-        if (!$snapshot->available && [] === $accounts) {
+        if (!$this->accounts->lastReadAvailable()) {
             return new UserAccessView(
                 available: false,
                 inventory: [],
@@ -111,7 +111,7 @@ final class UserAccessOverview
         $accounts = $this->accounts->accounts();
         $snapshot = $this->stats->snapshot();
 
-        if (!$snapshot->available && [] === $accounts) {
+        if (!$this->accounts->lastReadAvailable()) {
             return [];
         }
 
@@ -127,7 +127,9 @@ final class UserAccessOverview
 
     public function accountTableUnavailable(): bool
     {
-        return !$this->stats->snapshot()->available && [] === $this->accounts->accounts();
+        $accounts = $this->accounts->accounts();
+
+        return !$this->accounts->lastReadAvailable() && [] === $accounts;
     }
 
     /**
@@ -323,7 +325,7 @@ final class UserAccessOverview
         foreach ($groups as $group) {
             if (!$group->isDisabled && $group->isBroadlyPrivileged() && $group->memberCount > 0) {
                 $concerns[] = new AccountConcern('broad_group', Severity::Low, $group->name,
-                    'Broad administrative access — review recommended: '.implode('; ', $group->reviewFlags()).'.');
+                    'Broad administrative access — review recommended: '.implode('; ', $group->reviewFlags()).'.', $group->id);
             }
         }
 

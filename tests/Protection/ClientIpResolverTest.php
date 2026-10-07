@@ -46,6 +46,8 @@ final class ClientIpResolverTest extends TestCase
         $request = Request::create('/contao/login', 'POST', [], [], [], ['REMOTE_ADDR' => '198.51.100.7']);
 
         self::assertSame('198.51.100.7', $resolver->resolve($request));
+        self::assertSame('198.51.100.7', $resolver->resolveDetails($request)->ip);
+        self::assertFalse($resolver->resolveDetails($request)->isTrustedProxy());
     }
 
     public function testASpoofedForwardedHeaderFromAnUntrustedClientIsIgnored(): void
@@ -74,5 +76,18 @@ final class ClientIpResolverTest extends TestCase
         ]);
 
         self::assertSame('203.0.113.55', $resolver->resolve($request));
+        self::assertSame('203.0.113.55', $resolver->resolveDetails($request)->ip);
+        self::assertTrue($resolver->resolveDetails($request)->isTrustedProxy());
+    }
+
+    public function testTheDiagnosticAndEnforcementValueCannotDisagreeWhenMobileIdentityChanges(): void
+    {
+        $resolver = new ClientIpResolver();
+        $request = Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => '2001:db8::42']);
+        $details = $resolver->resolveDetails($request);
+
+        self::assertSame('2001:db8::42', $details->ip);
+        self::assertSame($details->ip, $resolver->resolve($request));
+        self::assertNotSame('42.110.161.156', $details->ip, 'an unrelated IPv4 block must not be treated as an IPv6 match');
     }
 }

@@ -94,6 +94,12 @@ enum EventType: string
     case ThreatIntelligenceFailed = 'threat_intelligence_failed';
     case SensitivePathDenied = 'sensitive_path_denied';
     case EvidenceExported = 'evidence_exported';
+    case DistributedAccountAttack = 'distributed_account_attack';
+    case DistributedPasswordSpray = 'password_spray_detected';
+    case DistributedRouteAttack = 'distributed_route_attack';
+    case SiteAttackVelocityHigh = 'site_attack_velocity_high';
+    case DistributedAttackEscalated = 'distributed_attack_escalated';
+    case SuccessfulLoginDuringAttack = 'successful_login_during_attack';
 
     public function icon(): string
     {
@@ -116,7 +122,9 @@ enum EventType: string
             self::RemediationFailed => 'severity-high',
             self::RemediationRolledBack, self::BulkRemediationCompleted => 'discipline-protect',
             self::SourceAutoBlocked, self::SourceManualBlocked, self::PasswordSprayBlocked,
-            self::ProtectedLoginRejected, self::AttackModeEnabled => 'discipline-protect',
+            self::ProtectedLoginRejected, self::AttackModeEnabled, self::DistributedAccountAttack,
+            self::DistributedPasswordSpray, self::DistributedRouteAttack, self::SiteAttackVelocityHigh,
+            self::DistributedAttackEscalated, self::SuccessfulLoginDuringAttack => 'discipline-protect',
             self::SourceRateLimited => 'event-login-failed',
             self::MaliciousPathProbe, self::ProbeAttackDetected, self::DangerousUploadBlocked => 'discipline-protect',
             self::FrontendRateLimited, self::PasswordResetRateLimited => 'event-suspicious',
@@ -140,6 +148,8 @@ enum EventType: string
             self::FrontendRateLimited, self::PasswordResetRateLimited, self::DangerousUploadBlocked,
             self::NotificationSent, self::NotificationSuppressed, self::RepeatOffenderDetected,
             self::ChallengeRequired, self::ChallengePassed, self::ChallengeFailed, self::SessionStarted, self::SessionAnomalyDetected, self::SessionTerminated, self::BackendLockdownEnabled, self::BackendLockdownDisabled, self::BackendLockdownRejectedRequest, self::ExternalBlockQueued, self::ExternalBlockConfirmed, self::ExternalBlockFailed, self::ThreatIntelligenceEnriched, self::ThreatIntelligenceFailed, self::SensitivePathDenied, self::EvidenceExported => SecurityDiscipline::Protect,
+            self::DistributedAccountAttack, self::DistributedPasswordSpray, self::DistributedRouteAttack,
+            self::SiteAttackVelocityHigh, self::DistributedAttackEscalated, self::SuccessfulLoginDuringAttack => SecurityDiscipline::Protect,
             self::ScanStarted, self::ScanCompleted, self::ScanFailed,
             self::FindingOpened, self::FindingResolved, self::FindingReopened,
             self::FindingIgnored, self::FindingRiskAccepted, self::FindingRiskExpired,
@@ -181,6 +191,8 @@ enum EventType: string
             self::FrontendRateLimited, self::PasswordResetRateLimited, self::DangerousUploadBlocked,
             self::NotificationSent, self::NotificationSuppressed, self::RepeatOffenderDetected,
             self::ChallengeRequired, self::ChallengePassed, self::ChallengeFailed, self::SessionStarted, self::SessionAnomalyDetected, self::SessionTerminated, self::BackendLockdownEnabled, self::BackendLockdownDisabled, self::BackendLockdownRejectedRequest, self::ExternalBlockQueued, self::ExternalBlockConfirmed, self::ExternalBlockFailed, self::ThreatIntelligenceEnriched, self::ThreatIntelligenceFailed, self::SensitivePathDenied, self::EvidenceExported => 'protection',
+            self::DistributedAccountAttack, self::DistributedPasswordSpray, self::DistributedRouteAttack,
+            self::SiteAttackVelocityHigh, self::DistributedAttackEscalated, self::SuccessfulLoginDuringAttack => 'protection',
         };
     }
 
