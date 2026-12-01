@@ -176,6 +176,91 @@ final class LicencePanelListenerTest extends TestCase
         self::assertStringContainsString('name="secsuite_lic_op" value="activate"', $html);
     }
 
+    /** The rendered package value, read from the fact line. */
+    private function packageValue(string $recordBytes): string
+    {
+        $html = $this->render($recordBytes);
+
+        self::assertSame(1, preg_match('/Package: ([^·<]+?) ·/u', $html, $m), 'no package value in: '.$html);
+
+        return $m[1];
+    }
+
+    /**
+     * @return iterable<string, array{0: array<string, mixed>, 1: string, 2: string}>
+     */
+    public static function packageCases(): iterable
+    {
+        $lapsed = ['license_lifetime' => false, 'license_expires_at' => SignedRecordFactory::now() - 10, 'free_available' => true];
+
+        yield 'demo flag on a pro package' => [['license_is_demo' => true, 'license_lifetime' => false, 'license_expires_at' => SignedRecordFactory::now() + 5 * 86400], 'pro', 'Demo'];
+        yield 'pro, no flag' => [[], 'pro', 'Pro'];
+        yield 'free, no flag' => [[], 'free', 'Free'];
+        yield 'demo package string, no flag' => [[], 'demo', 'Demo'];
+        yield 'lapsed pro on the signed free fallback' => [$lapsed, 'pro', 'Free'];
+        yield 'lapsed demo on the signed free fallback' => [['license_is_demo' => true] + $lapsed, 'pro', 'Free'];
+        yield 'lifetime pro, no flag' => [['license_lifetime' => true, 'license_expires_at' => null], 'pro', 'Pro'];
+        yield 'yearly pro, no flag' => [['license_lifetime' => false, 'license_expires_at' => SignedRecordFactory::now() + 365 * 86400], 'pro', 'Pro'];
+        yield 'flag false' => [['license_is_demo' => false], 'pro', 'Pro'];
+        yield 'flag null' => [['license_is_demo' => null], 'pro', 'Pro'];
+        yield 'flag non-boolean string' => [['license_is_demo' => 'yes'], 'pro', 'Pro'];
+        yield 'flag integer 1' => [['license_is_demo' => 1], 'pro', 'Pro'];
+        yield 'flag false on free' => [['license_is_demo' => false], 'free', 'Free'];
+        yield 'trial follows the paid tier' => [[], 'trial', 'Pro'];
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('packageCases')]
+    public function testThePackageValueIsExactlyFreeProOrDemo(array $overrides, string $package, string $expected): void
+    {
+        self::assertSame($expected, $this->packageValue($this->factory->recordBytes($overrides, $package)));
+    }
+
+    public function testAPayloadWithoutTheDemoKeyRendersAsBeforeApartFromTheLabel(): void
+    {
+        $record = $this->factory->recordBytes();
+        self::assertArrayNotHasKey('license_is_demo', json_decode($record, true));
+
+        $html = $this->render($record);
+
+        self::assertStringContainsString('var(--green)', $html);
+        self::assertStringContainsString('Pro licence active', $html);
+        self::assertStringContainsString('Valid until: unlimited', $html);
+        self::assertSame('Pro', $this->packageValue($record));
+    }
+
+    public function testTheDemoFlagIsDisplayOnlyAndKeepsFullProEntitlement(): void
+    {
+        $record = $this->factory->recordBytes(['license_is_demo' => true, 'license_lifetime' => false, 'license_expires_at' => SignedRecordFactory::now() + 5 * 86400]);
+        $state = $this->factory->resolver($this->connection, $record)->state();
+
+        self::assertTrue($state->valid);
+        self::assertTrue($state->demo);
+        self::assertTrue($state->isPaid());
+        self::assertSame('pro', $state->package);
+    }
+
+    public function testThePackageValueIsNeverUppercasedOrTermWorded(): void
+    {
+        $html = $this->render($this->factory->recordBytes());
+
+        foreach (['PRO', 'Yearly', 'Lifetime', 'Perpetual', 'Trial', 'Subscription'] as $word) {
+            self::assertStringNotContainsString('Package: '.$word, $html);
+        }
+    }
+
+    public function testThePackageValueIsTranslatedAsWritten(): void
+    {
+        $GLOBALS['TL_LANG'] = [];
+        require __DIR__.'/../../contao/languages/de/tl_settings.php';
+
+        $html = $this->render($this->factory->recordBytes([], 'free'));
+
+        self::assertStringContainsString('Paket: Kostenlos ·', $html);
+    }
+
     public function testNoConfiguredDomainIsCalledOut(): void
     {
         $noRoots = SqliteDatabase::create();

@@ -26,6 +26,9 @@ $GLOBALS['TL_LANG']['tl_settings']['secsuite_license_panel']  = [
 
 $GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_key_stored']       = 'Schlüssel';
 $GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_package']          = 'Paket';
+$GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_package_free']     = 'Kostenlos';
+$GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_package_pro']      = 'Pro';
+$GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_package_demo']     = 'Demo';
 $GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_from']             = 'Gültig ab';
 $GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_expires']          = 'Gültig bis';
 $GLOBALS['TL_LANG']['tl_settings']['secsuite_lic_verified']         = 'Zuletzt geprüft';

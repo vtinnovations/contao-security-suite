@@ -143,13 +143,57 @@ class LicencePanelListener
     {
         $parts = [
             $this->label($labels, 'secsuite_lic_key_stored', 'Key') . ': ' . $this->maskedKey(),
-            $this->label($labels, 'secsuite_lic_package', 'Package') . ': ' . strtoupper($state->package),
+            $this->label($labels, 'secsuite_lic_package', 'Package') . ': ' . $this->packageLabel($state, $labels),
             $this->label($labels, 'secsuite_lic_from', 'Valid from') . ': ' . $this->from($state),
             $this->label($labels, 'secsuite_lic_expires', 'Valid until') . ': ' . $this->expiry($state, $labels),
             $this->label($labels, 'secsuite_lic_verified', 'Last verified') . ': ' . $this->verifiedAt($labels),
         ];
 
         return '<div class="tl_gray" style="font-size:12px;line-height:1.7">' . $this->escape(implode(' · ', $parts)) . '</div>';
+    }
+
+    /**
+     * The package value, display only: exactly one of Free, Pro or Demo, translated as written.
+     *
+     * First match wins:
+     *   1. a signed Free fallback (a lapsed Pro kept on Free features) → Free, even for a lapsed demo
+     *   2. the signed `license_is_demo` flag, strictly `true`          → Demo
+     *   3. package `demo`                                               → Demo
+     *   4. package `free`                                               → Free
+     *   5. package `pro`                                                → Pro
+     *   6. anything else (e.g. `trial`) follows the tier: paid → Pro, otherwise Free
+     *
+     * Demo is never inferred from the term, lifetime, expiry, features or the fallback. Gating does
+     * not use this; it reads {@see EditionState::isPaid()} and the entitlement policy.
+     */
+    public static function packageCode(EditionState $state): string
+    {
+        if ($state->expiredFallback) {
+            return 'free';
+        }
+
+        if (true === $state->demo) {
+            return 'demo';
+        }
+
+        return match ($state->package) {
+            'demo'  => 'demo',
+            'free'  => 'free',
+            'pro'   => 'pro',
+            default => $state->isPaid() ? 'pro' : 'free',
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $labels
+     */
+    private function packageLabel(EditionState $state, array $labels): string
+    {
+        return match (self::packageCode($state)) {
+            'demo'  => $this->label($labels, 'secsuite_lic_package_demo', 'Demo'),
+            'pro'   => $this->label($labels, 'secsuite_lic_package_pro', 'Pro'),
+            default => $this->label($labels, 'secsuite_lic_package_free', 'Free'),
+        };
     }
 
     /** A `div` rather than a `p`, so the backend's own paragraph spacing cannot push it around. */

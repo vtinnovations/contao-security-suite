@@ -264,6 +264,7 @@ final class EditionResolver
             $maxDomains,
             true === ($payload['license_lifetime'] ?? false),
             true === ($payload['free_available'] ?? false),
+            demo: true === ($payload['license_is_demo'] ?? false),
         );
     }
 

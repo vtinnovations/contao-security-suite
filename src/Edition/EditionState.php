@@ -82,6 +82,7 @@ final readonly class EditionState
         public bool $freeAvailable = false,
         public bool $expiredFallback = false,
         public bool $authentic = false,
+        public bool $demo = false,
     ) {
     }
 
@@ -93,6 +94,9 @@ final readonly class EditionState
      * signed `free_available` authorises the documented Free feature set to stay unlocked. The
      * original `$package` ("pro") is kept for display so an administrator can see what lapsed, while
      * the tier is forced to `free` so paid capabilities stay locked.
+     *
+     * `$demo` is display-only: it mirrors the signed `license_is_demo` flag (a time-limited Pro) so
+     * the licence section can label it. No gating, entitlement or feature limit reads it.
      *
      * @param list<string> $features
      * @param list<string> $boundDomains
@@ -109,6 +113,7 @@ final readonly class EditionState
         bool $lifetime,
         bool $freeAvailable,
         bool $expiredFallback = false,
+        bool $demo = false,
     ): self {
         return new self(
             true,
@@ -126,6 +131,7 @@ final readonly class EditionState
             $freeAvailable,
             $expiredFallback,
             true,
+            $demo,
         );
     }
 
